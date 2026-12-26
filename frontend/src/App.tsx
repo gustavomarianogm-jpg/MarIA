@@ -20,6 +20,7 @@ import {
 
 function AppContent() {
   const [session, setSession] = useState<unknown>(null);
+  const [userRole, setUserRole] = useState<string | undefined>(undefined);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -32,10 +33,23 @@ function AppContent() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
+      if (!session) setUserRole(undefined);
     });
 
     return () => subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    supabase
+      .from('users')
+      .select('role')
+      .eq('id', (session as { user: { id: string } }).user.id)
+      .single()
+      .then(({ data }) => {
+        setUserRole(data?.role ?? null);
+      });
+  }, [session]);
 
   const [queryClient] = useState(() => new QueryClient());
   
@@ -156,16 +170,18 @@ function AppContent() {
                     >
                       Chat MarIA
                     </button>
-                    <button
-                      className={`nav-btn ${location.pathname === '/admin' ? 'active' : ''}`}
-                      onClick={() => navigate('/admin')}
-                      style={{
-                        color: '#854F0B',
-                        background: 'rgba(239,159,39,0.08)',
-                      }}
-                    >
-                      ⚙ Admin
-                    </button>
+                    {userRole === 'admin' && (
+                      <button
+                        className={`nav-btn ${location.pathname === '/admin' ? 'active' : ''}`}
+                        onClick={() => navigate('/admin')}
+                        style={{
+                          color: '#854F0B',
+                          background: 'rgba(239,159,39,0.08)',
+                        }}
+                      >
+                        ⚙ Admin
+                      </button>
+                    )}
                   </>
                 ) : (
                   <button
@@ -218,7 +234,18 @@ function AppContent() {
             <Route path="/" element={<LandingPage onJoinWaitlist={(s) => navigate(s === 'Jornalista' ? '/journalist-signup' : '/dash')} onNavigate={navigateTo} />} />
             <Route path="/dash" element={session ? <DashboardPage /> : <AuthPage onLogin={() => {}} />} />
             <Route path="/chat" element={<ChatPage session={session} onNavigate={navigateTo} />} />
-            <Route path="/admin" element={session ? <AdminPage /> : <AuthPage onLogin={() => {}} />} />
+            <Route path="/admin" element={
+              !session ? <AuthPage onLogin={() => {}} /> :
+              userRole === undefined ? null :
+              userRole !== 'admin' ? (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
+                  <div style={{ textAlign: 'center', padding: '32px' }}>
+                    <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '8px' }}>Acesso Restrito</h2>
+                    <p style={{ color: '#64748b' }}>Esta área é exclusiva para administradores.</p>
+                  </div>
+                </div>
+              ) : <AdminPage />
+            } />
             <Route path="/journalist-signup" element={<JournalistSignupPage onBack={() => navigate('/')} />} />
             <Route path="/story" element={<StoryPublicPage storyId={publicStoryId || ''} />} />
             <Route path="/terms" element={<TermsPage onNavigate={navigateTo} />} />

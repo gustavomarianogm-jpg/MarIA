@@ -85,10 +85,6 @@ export function AuthPage({ message }: { message?: string }) {
             </button>
           </form>
 
-          <div className="text-center text-xs text-slate-400 mt-6">
-            <p>Ambiente de Dev: Use qualquer e-mail para testar, confira o Inbucket para pegar o link.</p>
-          </div>
-          
           <div className="text-center mt-6 text-sm text-slate-500">
             Jornalista? <a href="#" onClick={(e) => { e.preventDefault(); window.location.href = '/?pauta='; }} className="text-rose font-medium hover:underline">Acesse pautas aprovadas</a>
           </div>
