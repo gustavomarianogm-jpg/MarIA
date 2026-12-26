@@ -13,6 +13,7 @@ import { LandingPage } from './pages/LandingPage';
 import { JournalistSignupPage } from './pages/JournalistSignupPage';
 import { StoryPublicPage } from './pages/StoryPublicPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { errorMessage } from './lib/errors';
 import {
   TermsPage,
   PrivacyPage,
@@ -43,6 +44,21 @@ function AdminNavButton({ active, onClick }: { active: boolean; onClick: () => v
     >
       ⚙ Admin
     </button>
+  );
+}
+
+/** A trava de verdade está na API; aqui só evitamos mostrar um painel vazio. */
+function AdminRoute() {
+  const { data: profile, error, isPending } = trpc.user.me.useQuery();
+  if (isPending) return null;
+  if (profile?.role === 'admin') return <AdminPage />;
+  return (
+    <main className="flex-1 flex flex-col items-center justify-center gap-2 p-8 text-center">
+      <h1 className="text-2xl font-bold">Acesso restrito</h1>
+      <p className="text-slate-600">
+        {error ? errorMessage(error) : 'Esta área é exclusiva para administradores.'}
+      </p>
+    </main>
   );
 }
 
@@ -225,7 +241,7 @@ function AppContent() {
             <Route path="/" element={<LandingPage onNavigate={navigateTo} />} />
             <Route path="/dash" element={session ? <DashboardPage /> : <AuthPage />} />
             <Route path="/chat" element={<ChatPage session={session} onNavigate={navigateTo} />} />
-            <Route path="/admin" element={session ? <AdminPage /> : <AuthPage />} />
+            <Route path="/admin" element={session ? <AdminRoute /> : <AuthPage />} />
             <Route path="/journalist-signup" element={<JournalistSignupPage onBack={() => navigate('/')} />} />
             <Route path="/pauta/:storyId" element={<StoryRoute />} />
             <Route path="/story" element={<StoryPublicPage storyId={publicStoryId || ''} />} />

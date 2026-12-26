@@ -182,6 +182,9 @@ BEGIN
 END;
 $$;
 
+-- Deixava a pessoa trocar o próprio papel para admin.
+DROP POLICY IF EXISTS "users_update_own" ON public.users;
+
 -- ── 5. Funções: só o backend pode chamar ────────────────────────
 ALTER FUNCTION public.create_story_with_credit(uuid, uuid, text, text)
   SECURITY INVOKER SET search_path = '';

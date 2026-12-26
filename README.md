@@ -114,7 +114,9 @@ Para conferir se está tudo configurado, abra `https://mar-ia-mhjz.vercel.app/tr
 
 ## 🗃️ Banco de Dados
 
-A estrutura está em `supabase/migrations/`: `users`, `stories`, `credits`, `matches`, `waitlist` e `rate_limits`, entre outras. Só a API acessa o banco, com a chave `service_role`. A migração `20261226000000_protege_banco.sql` fecha o acesso direto pela chave pública.
+A estrutura está em `supabase/migrations/`: `users`, `stories`, `credits`, `matches`, `waitlist` e `rate_limits`, entre outras. Só a API acessa o banco, com a chave `service_role`. A migração `20261226000000_protege_banco.sql` completa a estrutura e fecha o acesso direto pela chave pública.
+
+O banco de produção (`maria-production`) foi criado à parte, com outra estrutura. Nele, execute **somente** `20261226000000_protege_banco.sql`.
 
 > ⚠️ Configure `SUPABASE_SERVICE_KEY` na Vercel **antes** de executar essa migração. Sem ela, a API também perde o acesso.
 
