@@ -1,13 +1,17 @@
-* { box-sizing: border-box; margin: 0; padding: 0; }
+/* Regra fora de camada vence as classes do Tailwind: sem este @layer, o `*` abaixo
+   zerava todos os espaçamentos (px-6, mb-4...) do site. */
+@layer base {
+  * { box-sizing: border-box; margin: 0; padding: 0; }
 
-body {
-  font-family: var(--font-sans), 'Poppins', 'Segoe UI', sans-serif;
-  background: var(--color-paper);
-  color: var(--color-ink);
+  body {
+    font-family: var(--font-sans), 'Poppins', 'Segoe UI', sans-serif;
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  a { text-decoration: none; color: inherit; }
+  button { font-family: var(--font-sans), 'Poppins', 'Segoe UI', sans-serif; }
 }
-
-a { text-decoration: none; color: inherit; }
-button { font-family: var(--font-sans), 'Poppins', 'Segoe UI', sans-serif; }
 
 /* ── NAV (App.tsx) ── */
 #nav {

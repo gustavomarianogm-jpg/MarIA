@@ -488,3 +488,8 @@
 .raw-space-y > * + * {
   margin-top: 1rem !important;
 }
+
+/* A barra do topo é fixa (64px): sem este espaço ela cobre os botões da página. */
+.has-nav {
+  padding-top: 64px;
+}

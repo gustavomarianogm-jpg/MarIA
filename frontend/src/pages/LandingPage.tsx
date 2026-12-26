@@ -1,6 +1,4 @@
-import React from 'react';
-
-const WHATSAPP_URL = 'https://wa.me/5562993350000';
+import { whatsappUrl } from '@/lib/contact';
 
 const DIAS = [
   'DOMINGO',
@@ -1468,7 +1466,7 @@ export function LandingPage({
               </svg>
             </a>
             <a
-              href={WHATSAPP_URL}
+              href={whatsappUrl()}
               target="_blank"
               rel="noopener noreferrer"
               className="btn-ghost"

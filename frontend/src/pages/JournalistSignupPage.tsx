@@ -4,16 +4,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { trpc } from '@/utils/trpc';
+import { errorMessage } from '@/lib/errors';
+import { EDITORIAS } from '../../../backend/src/editorias';
 
 interface JournalistSignupPageProps {
   onBack: () => void;
 }
-
-const EDITORIAS = [
-  'Tecnologia', 'Negócios', 'Startup', 'Saúde', 'Educação',
-  'Agronegócio', 'Política', 'Cultura', 'Esporte', 'Sustentabilidade',
-  'Economia', 'Entretenimento', 'Ciência', 'Imobiliário', 'Gastronomia'
-];
 
 export function JournalistSignupPage({ onBack }: JournalistSignupPageProps) {
   const [name, setName] = useState('');
@@ -48,9 +44,8 @@ export function JournalistSignupPage({ onBack }: JournalistSignupPageProps) {
       });
       setSuccess(true);
     } catch (err: unknown) {
-        const errorMsg = err instanceof Error ? err.message : 'Erro ao registrar.';
-        alert(`Erro: ${errorMsg}`);
-      }
+      alert(errorMessage(err));
+    }
   };
 
   if (success) {

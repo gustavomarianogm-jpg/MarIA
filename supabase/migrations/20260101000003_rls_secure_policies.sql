@@ -23,10 +23,8 @@ CREATE POLICY "users_select_own"
   ON public.users FOR SELECT
   USING (auth.uid() = id);
 
-CREATE POLICY "users_update_own"
-  ON public.users FOR UPDATE
-  USING (auth.uid() = id)
-  WITH CHECK (auth.uid() = id);
+-- Sem política de UPDATE em users: ela deixaria a pessoa trocar o próprio "role"
+-- para admin. Quem altera o perfil é o backend.
 
 -- ═══════════════════════════════════════
 -- credits: leitura dos próprios créditos

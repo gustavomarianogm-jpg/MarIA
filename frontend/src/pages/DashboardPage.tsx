@@ -1,9 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import type { Session } from '@supabase/supabase-js';
+import { clearFinishedChat } from '@/lib/chatStorage';
 import { supabase } from '@/utils/supabase';
 import { trpc } from '@/utils/trpc';
+import { errorMessage } from '@/lib/errors';
 
 export function DashboardPage() {
-  const [session, setSession] = useState<unknown>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const navigate = useNavigate();
+
+  const startNewStory = () => {
+    clearFinishedChat();
+    navigate('/chat');
+  };
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -12,7 +22,7 @@ export function DashboardPage() {
   }, []);
 
   // Busca perfil do usuário
-  const { data: userProfile } = trpc.user.me.useQuery(undefined, {
+  const { data: userProfile, error: profileError } = trpc.user.me.useQuery(undefined, {
     enabled: !!session,
   });
 
@@ -83,12 +93,18 @@ export function DashboardPage() {
               </h2>
               <button 
                 className="bg-gradient-to-r from-rose to-plum text-white font-bold py-2.5 px-6 rounded-xl text-sm hover:opacity-90 transition-opacity whitespace-nowrap"
-                onClick={() => window.location.search = '?route=chat'}
+                onClick={startNewStory}
               >
                 + Nova pauta
               </button>
             </div>
             
+            {profileError && (
+              <div role="alert" className="p-4 rounded-2xl border border-red-200 bg-red-50 text-red-800 text-sm mb-8">
+                {errorMessage(profileError)}
+              </div>
+            )}
+
             {/* Banner */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-2xl border border-plum/20 bg-plum/5 cursor-pointer hover:bg-plum/10 transition-colors mb-8" onClick={() => alert('Feature de recompensa em breve!')}>
               <div className="text-2xl" aria-hidden="true">🏆</div>
@@ -111,7 +127,7 @@ export function DashboardPage() {
               </div>
               <div className="p-5 rounded-2xl bg-white border border-border/40 shadow-sm">
                 <div className="text-3xl font-black text-emerald-500 mb-1">{approvedCount}</div>
-                <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Matches</div>
+                <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Aprovadas</div>
               </div>
             </div>
             
@@ -131,6 +147,8 @@ export function DashboardPage() {
                           <span className="text-slate-500">{new Date(story.created_at).toLocaleDateString('pt-BR')}</span>
                           {story.status === 'review' && <span className="px-2 py-0.5 rounded-md font-semibold bg-amber-50 text-amber-700">Em curadoria</span>}
                           {story.status === 'approved' && <span className="px-2 py-0.5 rounded-md font-semibold bg-emerald-50 text-emerald-700">Aprovado</span>}
+                          {story.status === 'rejected' && <span className="px-2 py-0.5 rounded-md font-semibold bg-orange-50 text-orange-700">Precisa de ajustes</span>}
+                          {story.status === 'sent' && <span className="px-2 py-0.5 rounded-md font-semibold bg-violet-50 text-violet-700">Enviada</span>}
                           {story.status === 'draft' && <span className="px-2 py-0.5 rounded-md font-semibold bg-slate-100 text-slate-600">Rascunho</span>}
                         </div>
                       </div>
@@ -139,7 +157,7 @@ export function DashboardPage() {
                 ) : (
                   <div className="text-center p-10 bg-slate-50 rounded-2xl border border-dashed border-slate-200 flex flex-col items-center gap-3">
                     <div className="text-slate-500 text-sm">Nenhuma pauta gerada ainda.</div>
-                    <a href="#" className="text-rose font-bold text-sm hover:underline" onClick={(e) => { e.preventDefault(); window.location.search = '?route=chat'; }}>Criar minha primeira pauta</a>
+                    <button type="button" className="text-rose font-bold text-sm hover:underline" onClick={startNewStory}>Criar minha primeira pauta</button>
                   </div>
                 )}
               </div>

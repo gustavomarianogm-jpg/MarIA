@@ -1,58 +1,34 @@
 import express from 'express';
 import cors from 'cors';
 import * as trpcExpress from '@trpc/server/adapters/express';
-import { router, publicProcedure, createContext } from './trpc';
-import { waitlistRouter } from './routers/waitlist';
-import { userRouter } from './routers/user';
-import { storiesRouter } from './routers/stories';
-import { chatRouter } from './routers/chat';
-import { adminRouter } from './routers/admin';
-import { matchmakingRouter } from './routers/matchmaking';
-import { journalistRouter } from './routers/journalist';
+import { createContext } from './trpc';
+import { appRouter } from './router';
 
-// Monta o appRouter AQUI, depois que todos os módulos já foram carregados
-// Isso evita dependência circular (trpc.ts importava os routers que importavam trpc.ts)
-export const appRouter = router({
-  healthcheck: publicProcedure.query(() => {
-    return { status: 'ok', timestamp: new Date() };
-  }),
-  waitlist: waitlistRouter,
-  user: userRouter,
-  stories: storiesRouter,
-  chat: chatRouter,
-  admin: adminRouter,
-  matchmaking: matchmakingRouter,
-  journalist: journalistRouter,
-});
-
-export type AppRouter = typeof appRouter;
+export type { AppRouter } from './router';
 
 const app = express();
 
-// Permite chamadas do frontend no Vercel e do localhost
 const allowedOrigins = [
   'http://localhost:3000',
   'http://localhost:5173',
   'https://mar-ia-mhjz.vercel.app',
-  process.env.ALLOWED_ORIGIN
-].filter(Boolean);
+  process.env.ALLOWED_ORIGIN,
+  process.env.FRONTEND_URL?.replace(/\/+$/, ''),
+];
 
-app.use(cors({
-  origin: function (origin, callback) {
-    if (!origin) return callback(null, true);
-    
-    if (
-      allowedOrigins.includes(origin) ||
-      origin.endsWith('.vercel.app')
-    ) {
-      callback(null, true);
-    } else {
-      callback(new Error('Not allowed by CORS'));
-    }
-  },
-  credentials: true
-}));
-app.use(express.json());
+// Prévias da Vercel terminam com o nome da conta. Liberar qualquer *.vercel.app
+// deixaria o site de qualquer pessoa chamar esta API.
+const PREVIEW_ORIGIN =
+  /^https:\/\/mar-ia-mhjz-[a-z0-9-]+-gustavomarianogm-1800s-projects\.vercel\.app$/;
+
+app.use(
+  cors<express.Request>((req, callback) => {
+    const origin = req.headers.origin;
+    const allowed = !!origin && (allowedOrigins.includes(origin) || PREVIEW_ORIGIN.test(origin));
+    callback(null, { origin: allowed, credentials: true });
+  })
+);
+app.use(express.json({ limit: '512kb' }));
 
 // tRPC endpoint
 app.use(
@@ -63,7 +39,7 @@ app.use(
   })
 );
 
-app.get('/', (req, res) => {
+app.get('/', (_req, res) => {
   res.send('Backend MarIA executando (Express + tRPC)');
 });
 

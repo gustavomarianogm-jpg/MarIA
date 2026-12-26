@@ -21,10 +21,7 @@ CREATE INDEX IF NOT EXISTS waitlist_created_idx ON waitlist (created_at DESC);
 
 ALTER TABLE waitlist ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY IF NOT EXISTS "service_role_full_access"
-  ON waitlist
-  USING (true)
-  WITH CHECK (true);
+-- Sem políticas: só o backend (chave service_role) acessa.
 
 -- ═══════════════════════════════════════
 -- 2. SESSIONS (autenticação)
@@ -41,10 +38,7 @@ CREATE INDEX IF NOT EXISTS sessions_email_idx ON sessions (user_email);
 
 ALTER TABLE sessions ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY IF NOT EXISTS "service_role_sessions"
-  ON sessions
-  USING (true)
-  WITH CHECK (true);
+-- Sem políticas: só o backend (chave service_role) acessa.
 
 -- ═══════════════════════════════════════
 -- 3. APP_STATE (persistência em nuvem)
@@ -57,7 +51,4 @@ CREATE TABLE IF NOT EXISTS app_state (
 
 ALTER TABLE app_state ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY IF NOT EXISTS "service_role_app_state"
-  ON app_state
-  USING (true)
-  WITH CHECK (true);
+-- Sem políticas: só o backend (chave service_role) acessa.

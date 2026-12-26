@@ -1,20 +1,20 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { trpc } from '@/utils/trpc';
 import { Button } from '@/components/ui/button';
+import { ReleaseMarkdown } from '@/components/ReleaseMarkdown';
+import { errorMessage } from '@/lib/errors';
 
 interface StoryPublicPageProps {
   storyId: string;
 }
 
 export function StoryPublicPage({ storyId }: StoryPublicPageProps) {
-  const storyQuery = trpc.stories.getPublic.useQuery({ storyId });
+  const storyQuery = trpc.stories.getPublic.useQuery({ storyId }, { retry: false });
   const [journalistEmail, setJournalistEmail] = useState('');
   const [showInterestForm, setShowInterestForm] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   const acceptMutation = trpc.journalist.acceptMatch.useMutation();
-
-  const [sourceContact, setSourceContact] = useState<{name: string, email: string} | null>(null);
 
   const handleAccept = async () => {
     if (!journalistEmail.trim()) {
@@ -22,17 +22,10 @@ export function StoryPublicPage({ storyId }: StoryPublicPageProps) {
       return;
     }
     try {
-      const res = await acceptMutation.mutateAsync({ storyId, email: journalistEmail.trim().toLowerCase() });
-      if (res.sourceContact) {
-        setSourceContact(res.sourceContact);
-      }
+      await acceptMutation.mutateAsync({ storyId, email: journalistEmail.trim() });
       setSubmitted(true);
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        alert(`Erro: ${err.message}`);
-      } else {
-        console.error(err);
-      }
+      alert(errorMessage(err));
     }
   };
 
@@ -90,9 +83,7 @@ export function StoryPublicPage({ storyId }: StoryPublicPageProps) {
           background: 'white', borderRadius: '16px', padding: '40px 32px',
           boxShadow: '0 4px 24px rgba(0,0,0,0.08)', border: '1px solid #EEE'
         }}>
-          <div style={{ whiteSpace: 'pre-wrap', lineHeight: '1.8', fontSize: '15px', color: '#333' }}>
-            {story.content}
-          </div>
+          <ReleaseMarkdown content={story.content} variant="release" />
         </div>
 
         {/* CTA Section */}
@@ -103,20 +94,16 @@ export function StoryPublicPage({ storyId }: StoryPublicPageProps) {
         }}>
           {submitted ? (
             <div className="bg-green-50 text-green-900 p-8 rounded-xl text-center border border-green-200">
-              <h3 className="text-2xl font-bold mb-4">✅ Match Confirmado!</h3>
-              <p className="mb-6">O empreendedor foi notificado do seu interesse.</p>
-              
-              {sourceContact ? (
-                <div className="bg-white p-6 rounded-lg border border-green-100 shadow-sm text-left inline-block w-full max-w-sm">
-                  <h4 className="font-semibold text-slate-800 mb-2">Dados da Fonte:</h4>
-                  <p className="text-slate-600 mb-1"><strong>Nome:</strong> {sourceContact.name}</p>
-                  <p className="text-slate-600">
-                    <strong>E-mail:</strong> <a href={`mailto:${sourceContact.email}`} className="text-primary hover:underline">{sourceContact.email}</a>
-                  </p>
-                </div>
-              ) : (
-                <p className="text-sm">A fonte entrará em contato em breve.</p>
-              )}
+              <h3 className="text-2xl font-bold mb-4">✅ Pedido recebido</h3>
+              <p className="mb-4">
+                Se <strong>{journalistEmail}</strong> estiver na nossa base de jornalistas, o contato da
+                fonte chega nesse e-mail em alguns minutos.
+              </p>
+              <p className="text-sm">
+                Ainda não é cadastrado?{' '}
+                <a href="/journalist-signup" className="font-semibold underline">Cadastre-se grátis</a> e
+                volte a esta página.
+              </p>
             </div>
           ) : !showInterestForm ? (
             <>

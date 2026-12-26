@@ -1,4 +1,3 @@
-import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -17,6 +16,7 @@ export function ReleaseMarkdown({ content, variant = 'chat' }: ReleaseMarkdownPr
           components={{
             h1: (props) => <h1 className="text-2xl font-black mb-5 text-ink leading-tight font-display" {...props} />,
             h2: (props) => <h2 className="font-bold mt-8 mb-3 text-ink/90 uppercase tracking-widest text-[11px] font-mono border-b border-ink/10 pb-2" {...props} />,
+            h3: (props) => <h3 className="font-bold mt-6 mb-3 text-ink text-base font-display" {...props} />,
             p: (props) => <p className="mb-4 text-[15px] leading-[1.8] text-ink/85 text-justify" {...props} />,
             ul: (props) => <ul className="mb-6 space-y-3 list-none pl-0" {...props} />,
             li: (props) => <li className="relative pl-5 text-[14.5px] leading-relaxed text-ink/85 before:content-[''] before:absolute before:left-0 before:top-[0.6em] before:w-1.5 before:h-1.5 before:bg-rose before:rounded-full" {...props} />,

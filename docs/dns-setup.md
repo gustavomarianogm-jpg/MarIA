@@ -8,7 +8,7 @@ Garantir que os e-mails enviados pela MarIA (via Resend) não caiam em spam e te
 ## Pré-requisitos
 - Acesso ao painel do [Registro.br](https://registro.br) com permissão para editar DNS
 - Conta no [Resend](https://resend.com) (free tier permite 100 e-mails/dia)
-- Domínio: `mariapress.com.br`
+- Domínio `mariapress.com.br` já registrado. Ainda não tem? Registre em [registro.br](https://registro.br) e, enquanto isso, use o [login pelo Gmail](NETLIFY.md#enquanto-não-houver-domínio-login-pelo-gmail)
 
 ---
 
@@ -83,21 +83,39 @@ O Resend vai gerar um CNAME específico. Os valores serão semelhantes a:
 
 ---
 
-## Passo 4: Atualizar o Código
+## Passo 4: Configurar o Remetente na Hospedagem
 
-Após a verificação, atualize a variável de ambiente e o remetente no código:
+Não é preciso mexer no código. Cadastre nas variáveis de ambiente (Netlify: **Project configuration → Environment variables**; Vercel: **Settings → Environment Variables**):
 
-### Variável de Ambiente (`.env`)
-```
-RESEND_API_KEY=re_SuaChaveAqui
-MARIA_PRESS_EMAIL=mariapress.comunica@gmail.com
-```
+| Nome | Valor |
+| :--- | :--- |
+| `RESEND_API_KEY` | a chave criada em [resend.com/api-keys](https://resend.com/api-keys) |
+| `RESEND_FROM` | `MarIA <curadoria@mariapress.com.br>` |
+| `MARIA_PRESS_EMAIL` | o e-mail que recebe as pautas novas |
 
-### No arquivo `backend/src/notify.ts`, altere o `from`:
-```diff
-- from: 'MarIA Curadoria <onboarding@resend.dev>',
-+ from: 'MarIA Curadoria <curadoria@mariapress.com.br>',
-```
+Depois faça um novo deploy (Netlify: **Deploys → Trigger deploy**; Vercel: **Deployments → ⋯ → Redeploy**).
+
+> [!IMPORTANT]
+> Sem `RESEND_FROM`, o sistema usa o remetente de teste do Resend, que só entrega para o dono da conta: clientes e jornalistas não recebem nada.
+
+---
+
+## Passo 5: Enviar o Link de Login pelo Resend
+
+O serviço de e-mail que vem com o Supabase só envia para membros da equipe do projeto. Sem este passo, **clientes não conseguem entrar na conta**.
+
+No Supabase, abra **Authentication → Emails → SMTP Settings**, ligue **Enable custom SMTP** e preencha:
+
+| Campo | Valor |
+| :--- | :--- |
+| **Sender email** | `curadoria@mariapress.com.br` |
+| **Sender name** | `MarIA` |
+| **Host** | `smtp.resend.com` |
+| **Port** | `465` |
+| **Username** | `resend` |
+| **Password** | uma chave criada em [resend.com/api-keys](https://resend.com/api-keys) |
+
+Para testar, peça um link de login no site com um e-mail que não seja da equipe.
 
 ---
 

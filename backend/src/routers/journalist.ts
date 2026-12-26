@@ -1,85 +1,80 @@
 import { z } from 'zod';
+import { TRPCError } from '@trpc/server';
 import { router, publicProcedure } from '../trpc';
 import { supabase } from '../supabase';
+import { enforceLimit, visitorKey, HOUR } from '../rateLimit';
+import { MARIA_PRESS_EMAIL, notifyClientInterest, sendSourceContact } from '../notify';
+
+type Owner = { name: string; email: string };
 
 export const journalistRouter = router({
-  // Jornalista registra interesse em uma pauta (sem login)
+  /**
+   * Jornalista pede o contato da fonte, sem login. A resposta é sempre a mesma e
+   * o contato segue por e-mail: assim quem apenas conhece o e-mail de um
+   * jornalista não consegue ver os dados do cliente nem descobrir quem é cadastrado.
+   */
   acceptMatch: publicProcedure
-    .input(z.object({
-      storyId: z.string().uuid(),
-      email: z.string().email('E-mail inválido')
-    }))
-    .mutation(async ({ input }) => {
-      // 1. Busca o jornalista pelo e-mail
-      const { data: journalist, error: journalistError } = await supabase
-        .from('users')
-        .select('id, name, outlet')
-        .eq('email', input.email)
-        .eq('role', 'journalist')
-        .single();
+    .input(
+      z.object({
+        storyId: z.string().uuid('Pauta inválida.'),
+        email: z.string().trim().toLowerCase().email('E-mail inválido.').max(200),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      await enforceLimit(
+        `interesse:${visitorKey(ctx.ip)}`,
+        20,
+        HOUR,
+        'Muitos pedidos seguidos. Tente de novo mais tarde.'
+      );
 
-      if (journalistError || !journalist) {
-        throw new Error('E-mail não encontrado na base de jornalistas. Cadastre-se primeiro.');
-      }
-
-      // 2. Verifica se existe um match pendente para essa story + jornalista
-      const { data: existingMatch } = await supabase
-        .from('matches')
-        .select('id, status')
-        .eq('storyId', input.storyId)
-        .eq('journalistId', journalist.id)
-        .single();
-
-      if (existingMatch) {
-        // Atualiza para "interested"
-        await supabase
-          .from('matches')
-          .update({ status: 'interested', updatedAt: new Date().toISOString() })
-          .eq('id', existingMatch.id);
-      } else {
-        // Cria um novo match com status "interested"
-        await supabase
-          .from('matches')
-          .insert({
-            storyId: input.storyId,
-            journalistId: journalist.id,
-            status: 'interested'
-          });
-      }
-
-      // 3. Notifica o empreendedor (dono da pauta)
       const { data: story } = await supabase
         .from('stories')
-        .select('title, users!inner(name, email)')
+        .select('id, title, users(name, email)')
         .eq('id', input.storyId)
-        .single();
-
-      if (story) {
-        // @ts-ignore
-        const owner = Array.isArray(story.users) ? story.users[0] : story.users;
-        if (owner && owner.email) {
-          import('../notify.js').then(({ notifyClientMatch }) => {
-            notifyClientMatch(owner.email, owner.name, story.title, [{
-              name: journalist.name,
-              score: 100,
-              outlet: journalist.outlet
-            }]).catch(err => {
-              console.error('[JOURNALIST] Erro ao notificar empreendedor:', err);
-            });
-          });
-          
-          // Retorna os dados da fonte para o jornalista
-          return { 
-            ok: true, 
-            message: 'Interesse registrado com sucesso!',
-            sourceContact: {
-              name: owner.name,
-              email: owner.email
-            }
-          };
-        }
+        .eq('status', 'approved')
+        .maybeSingle();
+      if (!story) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Esta pauta não está disponível.' });
       }
 
-      return { ok: true, message: 'Interesse registrado com sucesso!' };
+      const { data: journalist } = await supabase
+        .from('users')
+        .select('id, name, email, outlet')
+        .eq('email', input.email)
+        .eq('role', 'journalist')
+        .maybeSingle();
+      if (!journalist) return { ok: true };
+
+      const { data: match } = await supabase
+        .from('matches')
+        .select('status')
+        .eq('storyId', story.id)
+        .eq('journalistId', journalist.id)
+        .maybeSingle();
+
+      const { error: matchError } = await supabase.from('matches').upsert(
+        {
+          storyId: story.id,
+          journalistId: journalist.id,
+          status: 'interested',
+          updatedAt: new Date().toISOString(),
+        },
+        { onConflict: 'storyId,journalistId' }
+      );
+      if (matchError) console.error('[JOURNALIST] Erro ao salvar interesse:', matchError.message);
+
+      const owner = story.users as unknown as Owner | null;
+      // Pauta de visitante não tem dono cadastrado: a equipe faz a ponte.
+      await sendSourceContact(
+        journalist,
+        story.title,
+        owner ?? { name: 'Equipe MarIA', email: MARIA_PRESS_EMAIL }
+      );
+      if (owner && match?.status !== 'interested') {
+        await notifyClientInterest(owner.email, owner.name, story.title, journalist);
+      }
+
+      return { ok: true };
     }),
 });

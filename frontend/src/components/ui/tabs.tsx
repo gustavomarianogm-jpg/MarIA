@@ -2,6 +2,7 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
 
 
 import { cn } from "@/lib/utils"
+import { tabsListVariants, type TabsListVariants } from "./tabs.utils"
 
 
 
@@ -29,7 +30,7 @@ function TabsList({
   className,
   variant = "default",
   ...props
-}: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
+}: TabsPrimitive.List.Props & TabsListVariants) {
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"

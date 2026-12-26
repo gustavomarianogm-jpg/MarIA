@@ -4,8 +4,8 @@ export function StaticLayout({ title, children, onNavigate }: { title: string, c
   return (
     <div id="pg-home" className="page on" style={{ display: 'flex', minHeight: '100vh', flexDirection: 'column' }}>
       <div className="section" style={{ flex: 1, padding: '120px 24px 56px', maxWidth: '800px', margin: '0 auto', width: '100%', textAlign: 'left' }}>
-        <h1 style={{ fontSize: '32px', marginBottom: '32px', color: 'var(--dark)' }}>{title}</h1>
-        <div style={{ lineHeight: '1.8', color: 'var(--gray)', fontSize: '16px' }}>
+        <h1 style={{ fontSize: '32px', marginBottom: '32px', color: 'var(--color-ink)' }}>{title}</h1>
+        <div style={{ lineHeight: '1.8', color: 'rgba(15,10,26,0.7)', fontSize: '16px' }}>
           {children}
         </div>
       </div>
@@ -80,7 +80,7 @@ export function ContactPage({ onNavigate }: { onNavigate: (r: string) => void })
       <p>Tem alguma dúvida, sugestão ou encontrou algum problema?</p>
       <p>Envie um e-mail para a nossa equipe de suporte:</p>
       <div style={{ padding: '20px', background: 'rgba(233, 30, 140, 0.05)', borderRadius: '12px', marginTop: '16px', border: '1px solid rgba(233, 30, 140, 0.2)' }}>
-        <strong style={{ color: 'var(--rosa)', fontSize: '18px' }}>suporte@maria-ai.com.br</strong>
+        <strong style={{ color: 'var(--color-rose)', fontSize: '18px' }}>suporte@maria-ai.com.br</strong>
       </div>
       <p style={{ marginTop: '24px' }}>Responderemos o mais rápido possível!</p>
     </StaticLayout>

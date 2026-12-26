@@ -12,7 +12,7 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [20.x]
+        node-version: [22.x]
 
     steps:
     - uses: actions/checkout@v4
@@ -30,12 +30,15 @@ jobs:
       run: |
         cd frontend && npm run lint
 
+    - name: Check frontend types
+      run: |
+        cd frontend && npm run typecheck
+
     - name: Build frontend
       run: |
         cd frontend && npm run build
 
-    - name: Build backend check
+    - name: Test backend
       run: |
-        # Para testar a API, simulamos o build que a Vercel faria se necessrio.
-        # No nosso caso, o TypeScript faz apenas verificação de tipos.
-        cd backend && npx tsc --noEmit
+        # Compila e testa a API com banco, IA e e-mail simulados.
+        cd backend && npm test

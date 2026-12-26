@@ -260,3 +260,29 @@
   .modal-overlay,
   .modal-card { transition: none; }
 }
+
+.modal-cta {
+  text-decoration: none;
+}
+
+.chat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0 1rem 0.5rem;
+  flex-shrink: 0;
+}
+.chat-action-main {
+  background-color: #0F0A1A;
+  color: #FAF6F0;
+  box-shadow: 3px 3px 0 #E91E8C;
+}
+.chat-action-main:hover {
+  color: #0F0A1A;
+}
+
+.chat-file-note {
+  flex-basis: 100%;
+  font-size: 0.75rem;
+  color: rgba(15, 10, 26, 0.7);
+}
