@@ -1,135 +1,113 @@
 import { z } from 'zod';
+import { TRPCError } from '@trpc/server';
 import { router, adminProcedure } from '../trpc';
 import { supabase } from '../supabase';
+import { normalizeTag } from '../editorias';
+import { notifyClientMatch, notifyJournalistsNewMatch } from '../notify';
+
+const MIN_SCORE = 30;
+
+const sameText = (a: string | null, b: string | null) =>
+  !!a && !!b && normalizeTag(a) === normalizeTag(b);
 
 export const matchmakingRouter = router({
-  // Roda o matchmaking para uma story aprovada
+  // Roda o matchmaking para uma pauta aprovada
   run: adminProcedure
     .input(z.object({ storyId: z.string().uuid() }))
     .mutation(async ({ input }) => {
-      // 1. Busca a story e suas tags
       const { data: story, error: storyError } = await supabase
         .from('stories')
-        .select('id, tags, targetCity, targetState')
+        .select('id, title, status, tags, targetCity, targetState, users(name, email)')
         .eq('id', input.storyId)
-        .single();
+        .maybeSingle();
 
-      if (storyError || !story) throw new Error('Pauta não encontrada.');
-      
-      const storyTags: string[] = story.tags || [];
-      if (storyTags.length === 0) {
-        return { ok: true, matches: 0, message: 'Pauta sem tags. Nenhum match gerado.' };
+      if (storyError) throw new Error(storyError.message);
+      if (!story) throw new TRPCError({ code: 'NOT_FOUND', message: 'Pauta não encontrada.' });
+      if (story.status !== 'approved') {
+        throw new TRPCError({
+          code: 'PRECONDITION_FAILED',
+          message: 'Aprove a pauta antes de procurar jornalistas.',
+        });
       }
 
-      // 2. Busca todos os jornalistas com tags
+      const storyTags = [...new Set(((story.tags as string[] | null) ?? []).map(normalizeTag))];
+      if (storyTags.length === 0) {
+        return {
+          matches: 0,
+          top3: [] as string[],
+          journalistsNotified: false,
+          message: 'A pauta está sem editorias, então nenhum jornalista foi procurado.',
+        };
+      }
+
       const { data: journalists, error: journalistError } = await supabase
         .from('users')
         .select('id, name, tags, city, state, email, outlet')
         .eq('role', 'journalist');
+      if (journalistError) throw new Error(journalistError.message);
 
-      if (journalistError || !journalists) throw new Error('Erro ao buscar jornalistas.');
+      const results = journalists
+        .map((journalist) => {
+          const journalistTags = ((journalist.tags as string[] | null) ?? []).map(normalizeTag);
+          const common = storyTags.filter((t) => journalistTags.includes(t));
+          const locationBonus = sameText(story.targetCity, journalist.city)
+            ? 20
+            : sameText(story.targetState, journalist.state)
+              ? 10
+              : 0;
+          const score = common.length
+            ? Math.min(Math.round((common.length / storyTags.length) * 100) + locationBonus, 100)
+            : 0;
+          return { journalist, score };
+        })
+        .filter(({ score }) => score >= MIN_SCORE)
+        .sort((a, b) => b.score - a.score);
 
-      // 3. Calcula score de overlap para cada jornalista
-      const matchResults: Array<{ journalistId: string; score: number; name: string }> = [];
-
-      for (const journalist of journalists) {
-        const journalistTags: string[] = journalist.tags || [];
-        if (journalistTags.length === 0) continue;
-
-        // Tags em comum (case-insensitive)
-        const storyTagsLower = storyTags.map(t => t.toLowerCase().trim());
-        const journalistTagsLower = journalistTags.map(t => t.toLowerCase().trim());
-        const commonTags = storyTagsLower.filter(t => journalistTagsLower.includes(t));
-
-        const score = Math.round((commonTags.length / storyTagsLower.length) * 100);
-
-        // Bonus de localidade: se cidade ou estado batem, +20 pontos
-        let locationBonus = 0;
-        if (story.targetCity && journalist.city && 
-            story.targetCity.toLowerCase() === journalist.city.toLowerCase()) {
-          locationBonus += 20;
-        } else if (story.targetState && journalist.state &&
-                   story.targetState.toLowerCase() === journalist.state.toLowerCase()) {
-          locationBonus += 10;
-        }
-
-        const finalScore = Math.min(score + locationBonus, 100);
-
-        if (finalScore >= 30) {
-          matchResults.push({
-            journalistId: journalist.id,
-            score: finalScore,
-            name: journalist.name
-          });
-        }
+      if (results.length === 0) {
+        return {
+          matches: 0,
+          top3: [] as string[],
+          journalistsNotified: false,
+          message: 'Nenhum jornalista cadastrado cobre as editorias desta pauta.',
+        };
       }
 
-      if (matchResults.length === 0) {
-        return { ok: true, matches: 0, message: 'Nenhum jornalista com overlap suficiente.' };
-      }
-
-      // 4. Ordena por score decrescente e insere os matches
-      matchResults.sort((a, b) => b.score - a.score);
-
-      const matchInserts = matchResults.map(m => ({
-        storyId: input.storyId,
-        journalistId: m.journalistId,
-        status: 'pending'
-      }));
-
-      const { error: insertError } = await supabase
-        .from('matches')
-        .upsert(matchInserts, { onConflict: 'storyId,journalistId' });
-
+      const { error: insertError } = await supabase.from('matches').upsert(
+        results.map(({ journalist }) => ({
+          storyId: story.id,
+          journalistId: journalist.id,
+          status: 'pending',
+        })),
+        // Rodar de novo não pode apagar o interesse que um jornalista já demonstrou.
+        { onConflict: 'storyId,journalistId', ignoreDuplicates: true }
+      );
       if (insertError) throw new Error('Erro ao salvar matches: ' + insertError.message);
 
-      // Notifica o cliente com a lista de matches (Passo 8)
-      const { data: storyOwner } = await supabase
-        .from('stories')
-        .select('title, users!inner(name, email)')
-        .eq('id', input.storyId)
-        .single();
+      const journalistsEmail = await notifyJournalistsNewMatch(
+        results.map(({ journalist }) => journalist),
+        story.title,
+        story.id
+      );
 
-      if (storyOwner) {
-        // @ts-ignore
-        const user = Array.isArray(storyOwner.users) ? storyOwner.users[0] : storyOwner.users;
-        if (user && user.email) {
-          const topMatchesForEmail = matchResults.slice(0, 5).map(m => {
-            const journalist = journalists.find(j => j.id === m.journalistId);
-            return {
-              name: m.name,
-              score: m.score,
-              outlet: journalist?.outlet
-            };
-          });
-          
-          import('../notify.js').then(({ notifyClientMatch, notifyJournalistNewMatch }) => {
-            // Notifica o cliente
-            notifyClientMatch(user.email, user.name, storyOwner.title, topMatchesForEmail).catch(err => {
-              console.error('[MATCH] Erro ao notificar cliente sobre match:', err);
-            });
-
-            // Notifica cada jornalista do match (com o link da pauta)
-            const publicStoryUrl = process.env.FRONTEND_URL 
-              ? `${process.env.FRONTEND_URL}/pauta/${input.storyId}`
-              : `https://mariapress.com.br/pauta/${input.storyId}`;
-
-            matchResults.forEach(m => {
-              const journalist = journalists.find(j => j.id === m.journalistId);
-              if (journalist && journalist.email) {
-                notifyJournalistNewMatch(journalist.email, journalist.name, storyOwner.title, publicStoryUrl).catch(err => {
-                  console.error('[MATCH] Erro ao notificar jornalista:', err);
-                });
-              }
-            });
-          });
-        }
+      const owner = story.users as unknown as { name: string; email: string } | null;
+      if (owner && journalistsEmail.ok) {
+        await notifyClientMatch(
+          owner.email,
+          owner.name,
+          story.title,
+          results.slice(0, 5).map(({ journalist, score }) => ({
+            name: journalist.name,
+            outlet: journalist.outlet,
+            score,
+          }))
+        );
       }
 
       return {
-        ok: true,
-        matches: matchResults.length,
-        top3: matchResults.slice(0, 3).map(m => `${m.name} (${m.score}%)`)
+        matches: results.length,
+        top3: results.slice(0, 3).map(({ journalist, score }) => `${journalist.name} (${score}%)`),
+        journalistsNotified: journalistsEmail.ok,
+        message: null,
       };
     }),
 

@@ -33,7 +33,7 @@
   },
   "homepage": "https://github.com/gustavomarianogm-jpg/MarIA#readme",
   "engines": {
-    "node": "20.x"
+    "node": "22.x"
   },
   "lint-staged": {
     "*.{ts,tsx}": [

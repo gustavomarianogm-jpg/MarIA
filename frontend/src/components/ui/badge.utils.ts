@@ -17,6 +17,6 @@ export const badgeVariants = cva(
       variant: "default",
     },
   }
-) as unknown as typeof badgeVariants;
+);
 
 export type BadgeVariants = VariantProps<typeof badgeVariants>;

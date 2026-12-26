@@ -1,29 +1,28 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '@/utils/supabase';
 
 export function AuthPage({ message }: { message?: string }) {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
+  const [sentTo, setSentTo] = useState('');
+  const [errorText, setErrorText] = useState('');
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setErrorText('');
     try {
       const { error } = await supabase.auth.signInWithOtp({
         email,
-        options: {
-          emailRedirectTo: window.location.origin,
-        },
+        options: { emailRedirectTo: window.location.origin },
       });
       if (error) throw error;
-      alert('Link mágico enviado! Verifique seu e-mail.');
+      setSentTo(email);
     } catch (err: unknown) {
-  if (err instanceof Error) {
-    alert(`Erro no login: ${err.message}`);
-  } else {
-    console.error(err);
-  }
-} finally {
+      console.error('Erro no login:', err);
+      setErrorText('Não consegui enviar o link agora. Confira o e-mail e tente de novo em alguns minutos.');
+    } finally {
       setLoading(false);
     }
   };
@@ -42,34 +41,14 @@ export function AuthPage({ message }: { message?: string }) {
           </div>
         </div>
         
-        {/* Tabs */}
-        <div className="flex bg-white/50 p-1 rounded-2xl border border-border/40 mb-6">
-          <button className="flex-1 py-2 rounded-xl text-sm font-semibold bg-white shadow-sm text-ink transition-all">
-            Acesso
-          </button>
-          <button className="flex-1 py-2 rounded-xl text-sm font-medium text-slate-500 hover:text-ink transition-all" onClick={() => alert('Cadastro via Waitlist na Landing Page.')}>
-            Cadastro PME
-          </button>
-        </div>
-        
         {/* Card */}
         <div className="bg-white rounded-[24px] p-8 shadow-sm border border-border/40">
-          <h3 className="text-xl font-bold mb-2">Bem-vindo(a) de volta</h3>
-          <div className="text-slate-500 text-sm mb-6">{message || 'Acesse sua conta para continuar'}</div>
-          
-          <button className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-slate-200 text-sm font-medium hover:bg-slate-50 transition-colors mb-6" onClick={() => alert('Em breve!')}>
-            <img src="https://www.svgrepo.com/show/475656/google-color.svg" width="18" alt="Google" /> Continuar com Google
-          </button>
-          
-          <div className="flex items-center gap-3 text-slate-400 text-xs mb-6">
-            <hr className="flex-1 border-slate-200"/>
-            <span>ou acesso por e-mail</span>
-            <hr className="flex-1 border-slate-200"/>
-          </div>
+          <h3 className="text-xl font-bold mb-2">Entrar ou criar conta</h3>
+          <div className="text-slate-500 text-sm mb-6">{message || 'Informe seu e-mail e enviamos um link de acesso, sem senha. Se for seu primeiro acesso, a conta é criada na hora.'}</div>
           
           <form onSubmit={handleLogin}>
             <div className="mb-5">
-              <label htmlFor="email" className="block text-sm font-medium mb-2">E-mail corporativo</label>
+              <label htmlFor="email" className="block text-sm font-medium mb-2">Seu e-mail</label>
               <input 
                 id="email"
                 type="email" 
@@ -81,16 +60,21 @@ export function AuthPage({ message }: { message?: string }) {
               />
             </div>
             <button type="submit" className="w-full bg-gradient-to-r from-rose to-plum text-white font-bold py-3 px-4 rounded-xl hover:opacity-90 transition-opacity text-sm" disabled={loading}>
-              {loading ? 'Enviando...' : 'Acessar conta ↗'}
+              {loading ? 'Enviando...' : 'Receber link de acesso'}
             </button>
           </form>
 
-          <div className="text-center text-xs text-slate-400 mt-6">
-            <p>Ambiente de Dev: Use qualquer e-mail para testar, confira o Inbucket para pegar o link.</p>
-          </div>
-          
+          {sentTo && (
+            <p role="status" className="mt-6 p-4 rounded-xl bg-emerald-50 text-emerald-800 text-sm">
+              Link enviado para <strong>{sentTo}</strong>. Abra seu e-mail e toque no link para entrar. Se não aparecer, olhe a caixa de spam.
+            </p>
+          )}
+          {errorText && (
+            <p role="alert" className="mt-6 p-4 rounded-xl bg-red-50 text-red-800 text-sm">{errorText}</p>
+          )}
+
           <div className="text-center mt-6 text-sm text-slate-500">
-            Jornalista? <a href="#" onClick={(e) => { e.preventDefault(); window.location.href = '/?pauta='; }} className="text-rose font-medium hover:underline">Acesse pautas aprovadas</a>
+            Jornalista? <Link to="/journalist-signup" className="text-rose font-medium hover:underline">Cadastre-se para receber pautas</Link>
           </div>
         </div>
       </div>

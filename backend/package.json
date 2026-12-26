@@ -5,14 +5,15 @@
   "main": "index.js",
   "scripts": {
     "dev": "ts-node src/index.ts",
-    "build": "tsc"
+    "build": "tsc",
+    "test": "tsc && node --test test/api.test.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.32.1",
+    "@anthropic-ai/sdk": "^0.137.0",
     "@supabase/supabase-js": "^2.46.1",
     "@trpc/client": "next",
     "@trpc/server": "next",

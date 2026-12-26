@@ -3,16 +3,8 @@
 -- Modelagem de Dados Oficial v2
 -- ========================================================
 
--- Limpa tabelas antigas caso existam (CUIDADO: APAGA DADOS)
-DROP TABLE IF EXISTS public.matches CASCADE;
-DROP TABLE IF EXISTS public.curation CASCADE;
-DROP TABLE IF EXISTS public.journalists CASCADE;
-DROP TABLE IF EXISTS public.stories CASCADE;
-DROP TABLE IF EXISTS public.messages CASCADE;
-DROP TABLE IF EXISTS public.conversations CASCADE;
-DROP TABLE IF EXISTS public.credits CASCADE;
-DROP TABLE IF EXISTS public.credits_log CASCADE;
-DROP TABLE IF EXISTS public.users CASCADE;
+-- Este arquivo começava com DROP TABLE ... CASCADE em todas as tabelas. Foi
+-- removido: rodar o schema de novo por engano apagaria todos os clientes e pautas.
 
 -- 1. Tabela de Usuários (Users & Journalists)
 CREATE TABLE IF NOT EXISTS public.users (
@@ -155,10 +147,5 @@ ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.stories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.matches ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Acesso público temporário (read/write)" ON public.users FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Acesso público temporário (read/write)" ON public.credits FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Acesso público temporário (read/write)" ON public.credits_log FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Acesso público temporário (read/write)" ON public.conversations FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Acesso público temporário (read/write)" ON public.messages FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Acesso público temporário (read/write)" ON public.stories FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Acesso público temporário (read/write)" ON public.matches FOR ALL USING (true) WITH CHECK (true);
+-- Sem políticas: só o backend (chave service_role) acessa. Bancos criados antes
+-- desta versão tinham políticas abertas; 20261226000000_protege_banco.sql as remove.

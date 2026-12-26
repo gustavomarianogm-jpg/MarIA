@@ -1,24 +1,26 @@
 import React, { useState, useRef, useEffect } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import { trpc } from '@/utils/trpc';
 import { ReleaseMarkdown } from '@/components/ReleaseMarkdown';
+import { newChat, loadChat, saveChat, type ChatMessage } from '@/lib/chatStorage';
+import { whatsappUrl } from '@/lib/contact';
+import { errorMessage } from '@/lib/errors';
 import './ChatStyles.css';
 
-type ChatMessage = {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  isAudio?: boolean;
-  audioUrl?: string;
-  duration?: string;
-  files?: { name: string; type: string; url: string }[];
-  isFinalRelease?: boolean;
-};
+/** A entrevista tem 7 respostas; depois delas o release pode ser gerado. */
+const INTERVIEW_STEPS = 7;
+
+/**
+ * O áudio gravado ainda não é transcrito, então a história falada se perderia.
+ * Ao criar a transcrição, mude para true e libere microphone=(self) no vercel.json.
+ */
+const VOICE_ENABLED = false;
 
 export function ChatPage({
   session,
   onNavigate,
 }: {
-  session: unknown;
+  session: Session | null;
   onNavigate: (r: string) => void;
 }) {
   const userQuery = trpc.user.me.useQuery(undefined, { enabled: !!session });
@@ -27,48 +29,44 @@ export function ChatPage({
   const isCongressMode =
     new URLSearchParams(window.location.search).get('congresso') === 'true';
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    const saved = localStorage.getItem('maria_chat_messages_v2');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        /* ignore */
-      }
-    }
-    return [
-      {
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content:
-          'Oi! 👋 Sou a MarIA, jornalista. Tô aqui pra transformar a sua história em uma matéria que jornalista quer publicar. Antes de a gente começar: me conta seu nome e o que você faz?',
-      },
-    ];
-  });
+  const [messages, setMessages] = useState<ChatMessage[]>(loadChat);
 
   const [input, setInput] = useState('');
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [isRecording, setIsRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
-  const [releaseReady, setReleaseReady] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recIntervalRef = useRef<number | null>(null);
+  const paywallTimerRef = useRef<number | undefined>(undefined);
 
   const chatMutation = trpc.chat.sendMessage.useMutation();
   const generateReleaseMutation = trpc.chat.generateRelease.useMutation();
 
+  const isBusy = chatMutation.isPending || generateReleaseMutation.isPending;
+
   const userMessageCount = messages.filter((m) => m.role === 'user').length;
-  const currentStep = Math.min(userMessageCount, 7);
+  const currentStep = Math.min(userMessageCount, INTERVIEW_STEPS);
+  const lastReleaseIndex = messages.findLastIndex((m) => m.isFinalRelease);
+  const releaseReady = lastReleaseIndex >= 0;
+  // Depois de um release, só faz sentido gerar outro se a pessoa pediu alguma mudança.
+  const canGenerate =
+    currentStep >= INTERVIEW_STEPS &&
+    messages.slice(lastReleaseIndex + 1).some((m) => m.role === 'user');
 
   useEffect(() => {
-    localStorage.setItem('maria_chat_messages_v2', JSON.stringify(messages));
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    saveChat(messages);
   }, [messages]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isBusy]);
+
+  useEffect(() => () => window.clearTimeout(paywallTimerRef.current), []);
 
   const checkGuestLimit = () => {
     if (isCongressMode) return false;
@@ -82,12 +80,36 @@ export function ChatPage({
     return false;
   };
 
+  const startNewStory = () => {
+    if (checkGuestLimit()) return;
+    window.clearTimeout(paywallTimerRef.current);
+    setMessages(newChat());
+    setInput('');
+    setPendingFiles([]);
+  };
+
+  const showError = (history: ChatMessage[], err: unknown) =>
+    setMessages([
+      ...history,
+      {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: `⚠️ ${errorMessage(err)}`,
+        isError: true,
+      },
+    ]);
+
+  const toApi = (history: ChatMessage[]) =>
+    history
+      .filter((m) => !m.isError && m.content.trim())
+      .map((m) => ({ role: m.role, content: m.content }));
+
   const handleSend = async (
     text: string = input.trim(),
     files: File[] = pendingFiles,
     audioData?: { url: string; duration: string }
   ) => {
-    if (!text && files.length === 0 && !audioData) return;
+    if (isBusy || (!text && files.length === 0 && !audioData)) return;
     if (checkGuestLimit()) return;
 
     setInput('');
@@ -119,59 +141,48 @@ export function ChatPage({
       duration: audioData?.duration,
     };
 
-    const newMessages = [...messages, newUserMsg];
+    const history = messages.filter((m) => !m.isError);
+    const newMessages = [...history, newUserMsg];
     setMessages(newMessages);
 
-    // Prepare API format
-    const apiMessages = newMessages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
-
     try {
-      const res = await chatMutation.mutateAsync({ messages: apiMessages });
-      const newAssistantMsg: ChatMessage = {
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content: res.text,
-      };
-      setMessages([...newMessages, newAssistantMsg]);
+      const res = await chatMutation.mutateAsync({
+        messages: toApi(newMessages),
+      });
+      const withReply: ChatMessage[] = [
+        ...newMessages,
+        { id: crypto.randomUUID(), role: 'assistant', content: res.text },
+      ];
+      setMessages(withReply);
 
-      // If we hit step 7, prompt release generation
-      if (currentStep + 1 >= 7) {
-        handleGenerateRelease([...newMessages, newAssistantMsg]);
+      // Só ao completar a entrevista. Depois disso é a pessoa quem pede, no botão:
+      // cada release usa 1 crédito.
+      if (!releaseReady && userMessageCount + 1 === INTERVIEW_STEPS) {
+        await handleGenerateRelease(withReply);
       }
     } catch (err: unknown) {
-      const e = err as { data?: { message?: string }; message?: string };
-      const errorMsg = e.data?.message || e.message || 'Erro de conexão.';
-      setMessages([
-        ...newMessages,
-        {
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          content: `⚠️ ${errorMsg}`,
-        },
-      ]);
+      // Devolve o texto para o campo: basta tocar em enviar de novo.
+      showError(history, err);
+      setInput(text);
+      setPendingFiles(files);
     }
   };
 
   const handleGenerateRelease = async (currentMsgs = messages) => {
     if (checkGuestLimit()) return;
+    const history = currentMsgs.filter((m) => !m.isError);
+    setMessages(history);
     try {
-      const apiMessages = currentMsgs.map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
       const res = await generateReleaseMutation.mutateAsync({
-        messages: apiMessages,
+        messages: toApi(history),
       });
 
       if (session) userQuery.refetch();
       else if (!isCongressMode)
         localStorage.setItem('maria_guest_release', 'true');
 
-      setMessages((prev) => [
-        ...prev,
+      setMessages([
+        ...history,
         {
           id: crypto.randomUUID(),
           role: 'assistant',
@@ -179,14 +190,15 @@ export function ChatPage({
           isFinalRelease: true,
         },
       ]);
-      setReleaseReady(true);
       if (!isCongressMode) {
         // 5s dá tempo de ler o release antes do paywall interromper.
-        setTimeout(() => setIsPaywallOpen(true), 5000);
+        paywallTimerRef.current = window.setTimeout(
+          () => setIsPaywallOpen(true),
+          5000
+        );
       }
     } catch (err: unknown) {
-      const e = err as { data?: { message?: string }; message?: string };
-      alert(e.data?.message || e.message || 'Erro ao gerar release.');
+      showError(history, err);
     }
   };
 
@@ -290,7 +302,9 @@ export function ChatPage({
     <div
       className="grain w-full overflow-hidden"
       style={{
-        flex: 1,
+        // Altura fixa da tela: só a lista de mensagens rola, e o campo de
+        // escrever continua visível em conversas longas.
+        flex: 'none',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -308,6 +322,7 @@ export function ChatPage({
           display: 'flex',
           flexDirection: 'column',
           flex: 1,
+          minHeight: 0,
           height: '100%',
           width: '100%',
           margin: '0 auto',
@@ -481,6 +496,7 @@ export function ChatPage({
           aria-live="polite"
           style={{
             flex: 1,
+            minHeight: 0,
             overflowY: 'auto',
             padding: '1.25rem 1rem',
             display: 'flex',
@@ -590,7 +606,7 @@ export function ChatPage({
                   {m.files && m.files.length > 0 && (
                     <div className="flex flex-col gap-2 mb-2">
                       {m.files.map((f, i) =>
-                        f.type.startsWith('image/') ? (
+                        f.url && f.type.startsWith('image/') ? (
                           <img
                             key={i}
                             src={f.url}
@@ -629,7 +645,7 @@ export function ChatPage({
             </div>
           ))}
 
-          {(chatMutation.isPending || generateReleaseMutation.isPending) && (
+          {isBusy && (
             <div
               className="chat-bubble-maria chat-typing"
               role="status"
@@ -644,8 +660,30 @@ export function ChatPage({
           <div ref={messagesEndRef} />
         </main>
 
+        {/* GERAR RELEASE / NOVA PAUTA */}
+        {!isRecording && !isBusy && (canGenerate || releaseReady) && (
+          <div className="chat-actions">
+            {canGenerate && (
+              <button
+                className="chat-quick-chip chat-action-main"
+                onClick={() => handleGenerateRelease()}
+              >
+                {releaseReady
+                  ? `Gerar nova versão${session ? ' (usa 1 crédito)' : ''}`
+                  : 'Gerar release'}
+              </button>
+            )}
+            {releaseReady && (
+              <button className="chat-quick-chip" onClick={startNewStory}>
+                Começar nova pauta
+              </button>
+            )}
+          </div>
+        )}
+
         {/* QUICK REPLIES */}
         {!isRecording &&
+          !isBusy &&
           pendingFiles.length === 0 &&
           !input &&
           quickRepliesByStep[currentStep] &&
@@ -731,6 +769,10 @@ export function ChatPage({
                 </button>
               </div>
             ))}
+            <p className="chat-file-note">
+              Por enquanto só o nome do arquivo segue com a pauta. Guarde o
+              original e conte aqui o que for importante.
+            </p>
           </div>
         )}
 
@@ -818,18 +860,18 @@ export function ChatPage({
                     }
                   }}
                   onKeyDown={handleKey}
-                  disabled={
-                    chatMutation.isPending || generateReleaseMutation.isPending
-                  }
+                  disabled={isBusy}
                 ></textarea>
               </div>
 
-              {input.trim() || pendingFiles.length > 0 ? (
+              {!VOICE_ENABLED || input.trim() || pendingFiles.length > 0 ? (
                 <button
                   className="chat-input-btn chat-send-btn"
                   onClick={() => handleSend()}
                   aria-label="Enviar"
-                  disabled={chatMutation.isPending}
+                  disabled={
+                    isBusy || (!input.trim() && pendingFiles.length === 0)
+                  }
                   style={{ flexShrink: 0, width: '42px', height: '42px' }}
                 >
                   <svg
@@ -1320,14 +1362,17 @@ export function ChatPage({
             Garantia de 30 dias · Cancele quando quiser
           </div>
 
-          <button
+          {/* Ainda não há pagamento online: a assinatura é combinada no WhatsApp. */}
+          <a
             className="modal-cta relative z-10"
-            onClick={() => {
-              alert('Redirecionando para o Stripe/Asaas: Plano Mensal');
-              setIsPaywallOpen(false);
-            }}
+            href={whatsappUrl(
+              'Oi! Gerei um release com a MarIA e quero assinar o plano de R$ 297/mês.'
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setIsPaywallOpen(false)}
           >
-            <span>Assinar agora · R$ 297/mês</span>
+            <span>Assinar pelo WhatsApp · R$ 297/mês</span>
             <svg
               className="w-5 h-5"
               fill="none"
@@ -1342,7 +1387,7 @@ export function ChatPage({
                 d="M13 7l5 5m0 0l-5 5m5-5H6"
               />
             </svg>
-          </button>
+          </a>
 
           <button
             onClick={() => setIsPaywallOpen(false)}

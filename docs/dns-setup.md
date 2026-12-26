@@ -83,21 +83,20 @@ O Resend vai gerar um CNAME específico. Os valores serão semelhantes a:
 
 ---
 
-## Passo 4: Atualizar o Código
+## Passo 4: Configurar o Remetente na Vercel
 
-Após a verificação, atualize a variável de ambiente e o remetente no código:
+Não é preciso mexer no código. No projeto `mar-ia-mhjz`, em **Settings → Environment Variables**, cadastre:
 
-### Variável de Ambiente (`.env`)
-```
-RESEND_API_KEY=re_SuaChaveAqui
-MARIA_PRESS_EMAIL=mariapress.comunica@gmail.com
-```
+| Nome | Valor |
+| :--- | :--- |
+| `RESEND_API_KEY` | a chave criada em [resend.com/api-keys](https://resend.com/api-keys) |
+| `RESEND_FROM` | `MarIA <curadoria@mariapress.com.br>` |
+| `MARIA_PRESS_EMAIL` | o e-mail que recebe as pautas novas |
 
-### No arquivo `backend/src/notify.ts`, altere o `from`:
-```diff
-- from: 'MarIA Curadoria <onboarding@resend.dev>',
-+ from: 'MarIA Curadoria <curadoria@mariapress.com.br>',
-```
+Depois faça um novo deploy (**Deployments → ⋯ → Redeploy**).
+
+> [!IMPORTANT]
+> Sem `RESEND_FROM`, o sistema usa o remetente de teste do Resend, que só entrega para o dono da conta: clientes e jornalistas não recebem nada.
 
 ---
 

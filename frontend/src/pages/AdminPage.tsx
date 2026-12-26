@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { trpc } from '@/utils/trpc';
+import { errorMessage } from '@/lib/errors';
+import { EDITORIAS } from '../../../backend/src/editorias';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -10,16 +12,52 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ReleaseMarkdown } from '@/components/ReleaseMarkdown';
 
 type Tab = 'curadoria' | 'jornalistas';
+type StoryStatus = 'review' | 'approved' | 'rejected' | 'sent';
+
+interface Story {
+  id: string;
+  title: string;
+  content: string;
+  status: StoryStatus | 'draft';
+  createdAt: string;
+  tags: string[] | null;
+  users: { name: string; email: string } | null;
+}
+
+interface Journalist {
+  id: string;
+  name: string;
+  email: string;
+  outlet: string | null;
+  tags: string[] | null;
+}
+
+const STATUS_LABEL: Record<Story['status'], string> = {
+  review: 'Em revisão',
+  approved: 'Aprovada',
+  rejected: 'Rejeitada',
+  sent: 'Enviada',
+  draft: 'Rascunho',
+};
+
+/** Pautas geradas sem login não têm cliente cadastrado. */
+const clientName = (story: Story) => story.users?.name || 'Visitante (sem cadastro)';
+
+const parseTags = (text: string) =>
+  text.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+
+const EDITORIAS_HINT = `Use os mesmos nomes do cadastro de jornalistas: ${EDITORIAS.join(', ')}.`;
 
 export function AdminPage() {
   const [activeTab, setActiveTab] = useState<Tab>('curadoria');
-  const [statusFilter, setStatusFilter] = useState<string>('review');
-  const [selectedStory, setSelectedStory] = useState<unknown>(null);
+  const [statusFilter, setStatusFilter] = useState<StoryStatus>('review');
+  const [selectedStory, setSelectedStory] = useState<Story | null>(null);
   const [rejectFeedback, setRejectFeedback] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editContent, setEditContent] = useState('');
+  const [editTags, setEditTags] = useState('');
 
   // ═══ Jornalistas State ═══
   const [showAddJournalist, setShowAddJournalist] = useState(false);
@@ -39,29 +77,54 @@ export function AdminPage() {
     onSuccess: () => { storiesQuery.refetch(); setSelectedStory(null); }
   });
   const rejectMutation = trpc.admin.rejectStory.useMutation({
-    onSuccess: () => { storiesQuery.refetch(); setSelectedStory(null); setShowRejectModal(false); setRejectFeedback(''); }
+    onSuccess: (result) => {
+      storiesQuery.refetch(); setSelectedStory(null); setShowRejectModal(false); setRejectFeedback('');
+      if (result.clientNotified === false) alert('Pauta rejeitada, mas o e-mail com o feedback não foi enviado. Avise o cliente por outro meio.');
+    },
+    onError: (err) => alert(errorMessage(err)),
   });
   const editMutation = trpc.admin.editStory.useMutation({
-    onSuccess: () => { storiesQuery.refetch(); setEditMode(false); }
+    onSuccess: (_result, saved) => {
+      storiesQuery.refetch();
+      setSelectedStory((story) => story && {
+        ...story,
+        title: saved.title ?? story.title,
+        content: saved.content ?? story.content,
+        tags: saved.tags ?? story.tags,
+      });
+      setEditMode(false);
+    },
+    onError: (err) => alert(errorMessage(err)),
   });
   const createJournalistMutation = trpc.admin.createJournalist.useMutation({
-    onSuccess: () => { journalistsQuery.refetch(); setShowAddJournalist(false); resetJForm(); }
+    onSuccess: () => { journalistsQuery.refetch(); setShowAddJournalist(false); resetJForm(); },
+    onError: (err) => alert(errorMessage(err)),
   });
   const deleteJournalistMutation = trpc.admin.deleteJournalist.useMutation({
-    onSuccess: () => journalistsQuery.refetch()
+    onSuccess: () => journalistsQuery.refetch(),
+    onError: (err) => alert(errorMessage(err)),
   });
   const matchmakingRunMutation = trpc.matchmaking.run.useMutation();
 
   const resetJForm = () => { setJName(''); setJEmail(''); setJOutlet(''); setJBeat(''); setJCity(''); setJState(''); setJTags(''); };
 
   const handleApprove = async (storyId: string) => {
-    await approveMutation.mutateAsync({ storyId });
-    // Dispara matchmaking após aprovar
     try {
-      const result = await matchmakingRunMutation.mutateAsync({ storyId });
-      alert(`Pauta aprovada! ✅ ${result.matches} match(es) gerado(s).${result.top3 ? '\nTop 3: ' + result.top3.join(', ') : ''}`);
-    } catch {
-      alert('Pauta aprovada! (Matchmaking falhou — sem jornalistas compatíveis)');
+      const approval = await approveMutation.mutateAsync({ storyId });
+      const notes = approval.clientNotified === false ? ['⚠️ O e-mail de aprovação para o cliente não foi enviado.'] : [];
+      try {
+        const result = await matchmakingRunMutation.mutateAsync({ storyId });
+        if (result.message) notes.push(result.message);
+        else {
+          notes.push(`${result.matches} jornalista(s) compatível(is): ${result.top3.join(', ')}.`);
+          if (!result.journalistsNotified) notes.push('⚠️ Os e-mails para os jornalistas não foram enviados.');
+        }
+      } catch (err) {
+        notes.push(`⚠️ A busca por jornalistas falhou: ${errorMessage(err)}`);
+      }
+      alert(['Pauta aprovada!', ...notes].join('\n\n'));
+    } catch (err) {
+      alert(errorMessage(err));
     }
   };
 
@@ -80,11 +143,11 @@ export function AdminPage() {
             <div>
               <CardTitle className="text-2xl">{selectedStory.title}</CardTitle>
               <p className="text-sm text-muted-foreground mt-1">
-                Cliente: {(selectedStory as unknown as { users?: { name?: string } }).users?.name || 'Desconhecido'} • {new Date(selectedStory.createdAt).toLocaleDateString('pt-BR')}
+                Cliente: {clientName(selectedStory)} • {new Date(selectedStory.createdAt).toLocaleDateString('pt-BR')}
               </p>
             </div>
             <Badge variant={selectedStory.status === 'review' ? 'secondary' : 'default'}>
-              {selectedStory.status}
+              {STATUS_LABEL[selectedStory.status]}
             </Badge>
           </CardHeader>
           <Separator />
@@ -103,8 +166,13 @@ export function AdminPage() {
                     onChange={e => setEditContent(e.target.value)}
                   />
                 </div>
+                <div className="space-y-2">
+                  <Label>Editorias (separadas por vírgula)</Label>
+                  <Input value={editTags} onChange={e => setEditTags(e.target.value)} />
+                  <p className="text-xs text-muted-foreground">{EDITORIAS_HINT}</p>
+                </div>
                 <div className="flex gap-2">
-                  <Button onClick={() => editMutation.mutate({ storyId: selectedStory.id, title: editTitle, content: editContent })}>
+                  <Button disabled={editMutation.isPending} onClick={() => editMutation.mutate({ storyId: selectedStory.id, title: editTitle, content: editContent, tags: parseTags(editTags) })}>
                     Salvar Edição
                   </Button>
                   <Button variant="outline" onClick={() => setEditMode(false)}>Cancelar</Button>
@@ -126,7 +194,7 @@ export function AdminPage() {
                 <Button variant="destructive" onClick={() => setShowRejectModal(true)}>
                   ❌ Rejeitar
                 </Button>
-                <Button variant="outline" onClick={() => { setEditMode(true); setEditTitle(selectedStory.title); setEditContent(selectedStory.content); }}>
+                <Button variant="outline" onClick={() => { setEditMode(true); setEditTitle(selectedStory.title); setEditContent(selectedStory.content); setEditTags((selectedStory.tags ?? []).join(', ')); }}>
                   ✏️ Editar
                 </Button>
               </div>
@@ -187,11 +255,11 @@ export function AdminPage() {
       {activeTab === 'curadoria' && (
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Pautas em Revisão</CardTitle>
+            <CardTitle>Pautas</CardTitle>
             <div className="flex gap-2">
-              {['review', 'approved', 'rejected', 'sent'].map(s => (
+              {(['review', 'approved', 'rejected', 'sent'] as const).map(s => (
                 <Button key={s} variant={statusFilter === s ? 'default' : 'outline'} size="sm" onClick={() => setStatusFilter(s)}>
-                  {s === 'review' ? '🟡 Review' : s === 'approved' ? '🟢 Aprovadas' : s === 'rejected' ? '🔴 Rejeitadas' : '📤 Enviadas'}
+                  {s === 'review' ? '🟡 Em revisão' : s === 'approved' ? '🟢 Aprovadas' : s === 'rejected' ? '🔴 Rejeitadas' : '📤 Enviadas'}
                 </Button>
               ))}
             </div>
@@ -199,6 +267,8 @@ export function AdminPage() {
           <CardContent>
             {storiesQuery.isLoading ? (
               <p className="text-center py-8 text-muted-foreground">Carregando...</p>
+            ) : storiesQuery.isError ? (
+              <p role="alert" className="text-center py-8 text-red-700">{errorMessage(storiesQuery.error)}</p>
             ) : storiesQuery.data && storiesQuery.data.length > 0 ? (
               <Table>
                 <TableHeader>
@@ -211,10 +281,10 @@ export function AdminPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {storiesQuery.data.map((story: unknown) => (
+                  {(storiesQuery.data as Story[]).map((story) => (
                     <TableRow key={story.id}>
                       <TableCell className="font-medium max-w-xs truncate">{story.title}</TableCell>
-                      <TableCell>{story.users?.name || '-'}</TableCell>
+                      <TableCell>{clientName(story)}</TableCell>
                       <TableCell className="text-muted-foreground">{new Date(story.createdAt).toLocaleDateString('pt-BR')}</TableCell>
                       <TableCell>
                         <div className="flex gap-1 flex-wrap">
@@ -234,7 +304,7 @@ export function AdminPage() {
               </Table>
             ) : (
               <div className="py-12 text-center border-2 border-dashed border-slate-200 rounded-lg">
-                <p className="text-muted-foreground">Nenhuma pauta com status "{statusFilter}".</p>
+                <p className="text-muted-foreground">Nenhuma pauta com status "{STATUS_LABEL[statusFilter]}".</p>
               </div>
             )}
           </CardContent>
@@ -281,13 +351,14 @@ export function AdminPage() {
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <Label>Tags (separadas por vírgula)</Label>
-                  <Input placeholder="tecnologia, startup, inovação, negócios" value={jTags} onChange={e => setJTags(e.target.value)} />
+                  <Label>Editorias que cobre (separadas por vírgula)</Label>
+                  <Input placeholder="tecnologia, startup, negócios" value={jTags} onChange={e => setJTags(e.target.value)} />
+                  <p className="text-xs text-muted-foreground">{EDITORIAS_HINT}</p>
                 </div>
                 <Button onClick={() => createJournalistMutation.mutate({
                   name: jName, email: jEmail, outlet: jOutlet, beat: jBeat || undefined,
                   city: jCity || undefined, state: jState || undefined,
-                  tags: jTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
+                  tags: parseTags(jTags)
                 })} disabled={!jName || !jEmail || !jOutlet || createJournalistMutation.isPending}>
                   {createJournalistMutation.isPending ? 'Salvando...' : 'Cadastrar Jornalista'}
                 </Button>
@@ -309,7 +380,7 @@ export function AdminPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {journalistsQuery.data.map((j: unknown) => (
+                  {(journalistsQuery.data as Journalist[]).map((j) => (
                     <TableRow key={j.id}>
                       <TableCell className="font-medium">{j.name}</TableCell>
                       <TableCell className="text-muted-foreground">{j.email}</TableCell>

@@ -48,11 +48,27 @@ const chat_1 = require("./routers/chat");
 const admin_1 = require("./routers/admin");
 const matchmaking_1 = require("./routers/matchmaking");
 const journalist_1 = require("./routers/journalist");
+const supabase_1 = require("./supabase");
 // Monta o appRouter AQUI, depois que todos os módulos já foram carregados
 // Isso evita dependência circular (trpc.ts importava os routers que importavam trpc.ts)
 exports.appRouter = (0, trpc_1.router)({
-    healthcheck: trpc_1.publicProcedure.query(() => {
-        return { status: 'ok', timestamp: new Date() };
+    // Abra /trpc/healthcheck no navegador para ver o que falta configurar.
+    // Informa só se cada item existe, nunca o valor.
+    healthcheck: trpc_1.publicProcedure.query(async () => {
+        const { error } = await supabase_1.supabase.from('users').select('id').limit(1);
+        if (error)
+            console.error('[HEALTHCHECK] Banco indisponível:', error.message);
+        const configured = (name) => (process.env[name] ? 'configurado' : 'ausente');
+        return {
+            status: 'ok',
+            timestamp: new Date(),
+            banco: error ? 'indisponível' : 'ok',
+            chaveDoBanco: (0, supabase_1.serviceKeyStatus)(),
+            chaveDaIA: configured('ANTHROPIC_API_KEY'),
+            chaveDeEmail: configured('RESEND_API_KEY'),
+            remetenteDeEmail: configured('RESEND_FROM'),
+            enderecoDoSite: configured('FRONTEND_URL'),
+        };
     }),
     waitlist: waitlist_1.waitlistRouter,
     user: user_1.userRouter,
@@ -63,34 +79,28 @@ exports.appRouter = (0, trpc_1.router)({
     journalist: journalist_1.journalistRouter,
 });
 const app = (0, express_1.default)();
-// Permite chamadas do frontend no Vercel e do localhost
 const allowedOrigins = [
     'http://localhost:3000',
     'http://localhost:5173',
     'https://mar-ia-mhjz.vercel.app',
-    process.env.ALLOWED_ORIGIN
-].filter(Boolean);
-app.use((0, cors_1.default)({
-    origin: function (origin, callback) {
-        if (!origin)
-            return callback(null, true);
-        if (allowedOrigins.includes(origin) ||
-            origin.endsWith('.vercel.app')) {
-            callback(null, true);
-        }
-        else {
-            callback(new Error('Not allowed by CORS'));
-        }
-    },
-    credentials: true
+    process.env.ALLOWED_ORIGIN,
+    process.env.FRONTEND_URL?.replace(/\/+$/, ''),
+];
+// Prévias da Vercel terminam com o nome da conta. Liberar qualquer *.vercel.app
+// deixaria o site de qualquer pessoa chamar esta API.
+const PREVIEW_ORIGIN = /^https:\/\/mar-ia-mhjz-[a-z0-9-]+-gustavomarianogm-1800s-projects\.vercel\.app$/;
+app.use((0, cors_1.default)((req, callback) => {
+    const origin = req.headers.origin;
+    const allowed = !!origin && (allowedOrigins.includes(origin) || PREVIEW_ORIGIN.test(origin));
+    callback(null, { origin: allowed, credentials: true });
 }));
-app.use(express_1.default.json());
+app.use(express_1.default.json({ limit: '512kb' }));
 // tRPC endpoint
 app.use('/trpc', trpcExpress.createExpressMiddleware({
     router: exports.appRouter,
     createContext: trpc_1.createContext,
 }));
-app.get('/', (req, res) => {
+app.get('/', (_req, res) => {
     res.send('Backend MarIA executando (Express + tRPC)');
 });
 const PORT = process.env.PORT || 4000;

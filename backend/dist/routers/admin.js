@@ -5,6 +5,17 @@ const zod_1 = require("zod");
 const trpc_1 = require("../trpc");
 const supabase_1 = require("../supabase");
 const notify_1 = require("../notify");
+const tagsInput = zod_1.z.array(zod_1.z.string().trim().toLowerCase().min(1).max(40)).max(10);
+/** Pauta gerada por visitante não tem dono cadastrado. */
+async function findStoryOwner(storyId) {
+    const { data } = await supabase_1.supabase
+        .from('stories')
+        .select('title, users(name, email)')
+        .eq('id', storyId)
+        .maybeSingle();
+    const owner = (data?.users ?? null);
+    return { title: data?.title, owner };
+}
 exports.adminRouter = (0, trpc_1.router)({
     // ═══════════════════════════════════════════
     // STORIES (Curadoria)
@@ -18,7 +29,7 @@ exports.adminRouter = (0, trpc_1.router)({
         const statusFilter = input?.status || 'review';
         const { data, error } = await supabase_1.supabase
             .from('stories')
-            .select('*, users!inner(name, email)')
+            .select('*, users(name, email)')
             .eq('status', statusFilter)
             .order('createdAt', { ascending: false });
         if (error)
@@ -31,7 +42,7 @@ exports.adminRouter = (0, trpc_1.router)({
         .query(async ({ input }) => {
         const { data: story, error } = await supabase_1.supabase
             .from('stories')
-            .select('*, users!inner(name, email), conversations(*, messages(*))')
+            .select('*, users(name, email), conversations(*, messages(*))')
             .eq('id', input.storyId)
             .single();
         if (error)
@@ -48,20 +59,9 @@ exports.adminRouter = (0, trpc_1.router)({
             .eq('id', input.storyId);
         if (error)
             throw new Error(error.message);
-        // Notifica o cliente sobre a aprovação
-        const { data: story } = await supabase_1.supabase
-            .from('stories')
-            .select('title, users!inner(name, email)')
-            .eq('id', input.storyId)
-            .single();
-        if (story) {
-            // @ts-ignore
-            const user = Array.isArray(story.users) ? story.users[0] : story.users;
-            if (user && user.email) {
-                (0, notify_1.notifyClientApproval)(user.email, user.name, story.title).catch(err => console.error('[ADMIN] Erro ao notificar aprovação:', err));
-            }
-        }
-        return { ok: true };
+        const { title, owner } = await findStoryOwner(input.storyId);
+        const email = owner ? await (0, notify_1.notifyClientApproval)(owner.email, owner.name, title) : null;
+        return { ok: true, clientNotified: email?.ok ?? null };
     }),
     // Rejeita uma story com feedback
     rejectStory: trpc_1.adminProcedure
@@ -76,21 +76,11 @@ exports.adminRouter = (0, trpc_1.router)({
             .eq('id', input.storyId);
         if (error)
             throw new Error(error.message);
-        // Notifica o cliente sobre a rejeição (fire-and-forget)
-        const { data: story } = await supabase_1.supabase
-            .from('stories')
-            .select('title, users!inner(name, email)')
-            .eq('id', input.storyId)
-            .single();
-        if (story) {
-            // @ts-ignore
-            const user = Array.isArray(story.users) ? story.users[0] : story.users;
-            if (user && user.email) {
-                (0, notify_1.notifyClientRejection)(user.email, user.name, story.title, input.feedback).catch(err => console.error('[ADMIN] Erro ao notificar rejeição:', err));
-            }
-            console.log(`[ADMIN] Pauta "${story.title}" rejeitada. Feedback: ${input.feedback}`);
-        }
-        return { ok: true };
+        const { title, owner } = await findStoryOwner(input.storyId);
+        const email = owner
+            ? await (0, notify_1.notifyClientRejection)(owner.email, owner.name, title, input.feedback)
+            : null;
+        return { ok: true, clientNotified: email?.ok ?? null };
     }),
     // Edita title/content de uma story
     editStory: trpc_1.adminProcedure
@@ -98,6 +88,7 @@ exports.adminRouter = (0, trpc_1.router)({
         storyId: zod_1.z.string().uuid(),
         title: zod_1.z.string().min(3).optional(),
         content: zod_1.z.string().min(10).optional(),
+        tags: tagsInput.optional(),
     }))
         .mutation(async ({ input }) => {
         const updates = {};
@@ -105,6 +96,8 @@ exports.adminRouter = (0, trpc_1.router)({
             updates.title = input.title;
         if (input.content)
             updates.content = input.content;
+        if (input.tags)
+            updates.tags = input.tags;
         const { error } = await supabase_1.supabase
             .from('stories')
             .update(updates)
@@ -136,7 +129,7 @@ exports.adminRouter = (0, trpc_1.router)({
         beat: zod_1.z.string().optional(),
         city: zod_1.z.string().optional(),
         state: zod_1.z.string().optional(),
-        tags: zod_1.z.array(zod_1.z.string()).optional()
+        tags: tagsInput.optional()
     }))
         .mutation(async ({ input }) => {
         const { data, error } = await supabase_1.supabase
@@ -170,7 +163,7 @@ exports.adminRouter = (0, trpc_1.router)({
         beat: zod_1.z.string().optional(),
         city: zod_1.z.string().optional(),
         state: zod_1.z.string().optional(),
-        tags: zod_1.z.array(zod_1.z.string()).optional()
+        tags: tagsInput.optional()
     }))
         .mutation(async ({ input }) => {
         const { journalistId, ...updates } = input;

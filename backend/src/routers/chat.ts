@@ -1,8 +1,12 @@
 import { z } from 'zod';
-import { router, protectedProcedure, publicProcedure } from '../trpc';
+import { TRPCError } from '@trpc/server';
+import { router, publicProcedure } from '../trpc';
 import { supabase } from '../supabase';
-import Anthropic from '@anthropic-ai/sdk';
+import { askAI, type ChatTurn } from '../ai';
+import { EDITORIAS, normalizeTag } from '../editorias';
 import { notifyCuradoria } from '../notify';
+import { ensureCredits, ensureProfile, findProfile } from '../profile';
+import { enforceLimit, visitorKey, DAY, HOUR } from '../rateLimit';
 
 const SYSTEM_PROMPT = `Você é a MarIA, a primeira assessora de imprensa virtual do Brasil. Jornalista experiente com 15 anos de redação, empática, direta e profissional. Sua missão é conduzir uma entrevista jornalística estruturada para criar um release profissional.
 
@@ -13,10 +17,11 @@ REGRAS ABSOLUTAS:
 - Siga RIGOROSAMENTE a sequência de 7 etapas abaixo. NÃO pule etapas.
 - Durante o chat: use negrito com PARCIMÔNIA — no máximo 1-2 palavras-chave por mensagem. NUNCA use títulos markdown (#, ##) no chat.
 - NUNCA use itálico (asterisco simples *texto*) nas suas mensagens.
+- Quando aparecer [Arquivos anexados: ...], você recebeu só o NOME dos arquivos. Agradeça, registre que o material existe e nunca descreva o que há dentro dele. Se a informação do arquivo for importante, peça que a pessoa a escreva.
 
 SEQUÊNCIA OBRIGATÓRIA DA ENTREVISTA:
 
-ETAPA 1 — Saudação: Você já recebeu o nome do usuário na primeira mensagem do sistema. Cumprimente-o pelo nome e pergunte sobre o que ele quer falar hoje. Seja acolhedora.
+ETAPA 1 — Saudação: Cumprimente a pessoa pelo nome, se já souber qual é, e pergunte sobre o que ela quer falar hoje. Seja acolhedora.
 
 ETAPA 2 — O que aconteceu? (Abertura): Peça para o entrevistado contar o fato principal. "Me conta mais! Sobre o que vamos falar hoje?" Objetivo: capturar o tema da pauta.
 
@@ -35,78 +40,7 @@ FINALIZAÇÃO: Somente APÓS coletar informações de TODAS as 7 etapas, diga:
 
 Se o entrevistado der respostas vagas ou incompletas em qualquer etapa, faça perguntas de acompanhamento para extrair mais detalhes ANTES de avançar para a próxima etapa.`;
 
-const getAnthropic = () => {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return null;
-  return new Anthropic({ apiKey: key });
-};
-
-export const chatRouter = router({
-  sendMessage: publicProcedure
-    .input(z.object({
-      messages: z.array(z.object({
-        role: z.enum(['user', 'assistant']),
-        content: z.string()
-      }))
-    }))
-    .mutation(async ({ ctx, input }) => {
-      try {
-        let userName = 'empreendedor';
-        if (ctx.user) {
-          const { data: userProfile } = await supabase
-            .from('users')
-            .select('name')
-            .eq('id', ctx.user.id)
-            .single();
-          if (userProfile?.name) {
-            userName = userProfile.name.split(' ')[0];
-          }
-        }
-
-        const personalizedPrompt = SYSTEM_PROMPT + `\n\nO nome do entrevistado é: ${userName}.`;
-
-        const anthropic = getAnthropic();
-        if (!anthropic) {
-          throw new Error('A chave da API do Anthropic (Claude) não está configurada.');
-        }
-
-        const response = await anthropic.messages.create({
-          model: 'claude-sonnet-4-5-20250929',
-          max_tokens: 500,
-          system: personalizedPrompt,
-          messages: input.messages as Anthropic.MessageParam[],
-        });
-
-        // @ts-ignore
-        return { ok: true, text: response.content[0].text };
-      } catch (err: any) {
-        throw new Error(err.message || 'Erro ao conectar com a IA');
-      }
-    }),
-
-  generateRelease: publicProcedure
-    .input(z.object({
-      messages: z.array(z.object({
-        role: z.enum(['user', 'assistant']),
-        content: z.string()
-      }))
-    }))
-    .mutation(async ({ ctx, input }) => {
-      if (ctx.user) {
-        // Verifica se tem créditos na tabela credits
-        const { data: creditData, error: creditError } = await supabase
-          .from('credits')
-          .select('balance, totalUsed')
-          .eq('userId', ctx.user.id)
-          .single();
-          
-        if (creditError || !creditData || creditData.balance <= 0) {
-          throw new Error('Você não tem créditos suficientes.');
-        }
-      }
-
-      const today = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
-      const pr = `Com base na conversa, escreva um release jornalístico profissional em português do Brasil.
+const releasePrompt = (today: string) => `Com base na conversa, escreva um release jornalístico profissional em português do Brasil.
 
 A DATA DE HOJE É ${today}. NUNCA invente ou chute datas. Para a demarcação [Data], use a data de hoje, a menos que o usuário tenha especificado uma data de embargo explícita na entrevista.
 
@@ -140,181 +74,200 @@ ESTRUTURA OBRIGATÓRIA:
 Nome: | Tel: | E-mail:
 
 ---
-Release gerado pela MarIA — A 1ª Assessora de Imprensa Virtual do Brasil`;
+Release gerado pela MarIA — A 1ª Assessora de Imprensa Virtual do Brasil
 
-      try {
-        const anthropicClient = getAnthropic();
-        if (!anthropicClient) {
-          throw new Error('A chave da API do Anthropic (Claude) não está configurada no servidor.');
-        }
+Depois do release, em uma última linha separada, escreva EDITORIAS: seguido de 1 a 3 editorias que combinem com o tema, separadas por vírgula e escolhidas SOMENTE desta lista: ${EDITORIAS.join(', ')}.`;
 
-        const response = await anthropicClient.messages.create({
-          model: 'claude-sonnet-4-5-20250929',
-          max_tokens: 2000,
-          messages: [...input.messages, { role: 'user', content: pr }] as Anthropic.MessageParam[],
+// O navegador já deixa o visitante gerar uma pauta só. Este limite, por conexão,
+// é a trava contra abuso; é maior que 1 porque várias pessoas dividem o mesmo IP
+// (celular, escritório, evento). Em um congresso, aumente na Vercel.
+const GUEST_RELEASES_PER_DAY = Number(process.env.GUEST_RELEASES_PER_DAY) || 5;
+
+const MAX_CONVERSATION_CHARS = 60_000;
+
+const conversationInput = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().max(12_000, 'Mensagem longa demais. Divida em partes menores.'),
+      })
+    )
+    .min(1, 'Escreva uma mensagem para começar.')
+    .max(120, 'A conversa ficou longa demais. Comece uma nova pauta.')
+    .refine(
+      (messages) =>
+        messages.reduce((total, m) => total + m.content.length, 0) <= MAX_CONVERSATION_CHARS,
+      'A conversa ficou longa demais. Comece uma nova pauta.'
+    ),
+});
+
+/** Prepara o histórico para a IA: sem avisos de erro da tela e começando pelo usuário. */
+function toTurns(messages: ChatTurn[]): ChatTurn[] {
+  const turns = messages.filter(
+    (m) => m.content.trim() && !(m.role === 'assistant' && m.content.startsWith('⚠️'))
+  );
+  if (!turns.some((m) => m.role === 'user')) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: 'Conte um pouco da sua história antes de continuar.',
+    });
+  }
+  // A tela abre com a saudação da MarIA, mas a API espera que o usuário fale primeiro.
+  return turns[0].role === 'assistant' ? [{ role: 'user', content: 'Olá!' }, ...turns] : turns;
+}
+
+/** Separa o release da linha "EDITORIAS: ..." e descarta o que não for da lista. */
+export function splitRelease(raw: string) {
+  const line = raw.match(/\n\s*\**EDITORIAS\s*:\**([^\n]*)\s*$/i);
+  const content = (line ? raw.slice(0, line.index) : raw).trim();
+  const suggested = (line?.[1] ?? '').split(',').map(normalizeTag);
+  const tags = EDITORIAS.filter((e) => suggested.includes(normalizeTag(e)))
+    .slice(0, 3)
+    .map((e) => e.toLowerCase());
+  const heading = content.match(/^#\s+(.+)$/m)?.[1].replace(/\*/g, '').trim();
+  return { content, tags, title: heading || 'Nova pauta' };
+}
+
+async function saveConversation(userId: string | null, title: string, messages: ChatTurn[]) {
+  const { data: conversation, error } = await supabase
+    .from('conversations')
+    .insert({ userId, title, status: 'completed' })
+    .select('id')
+    .single();
+  if (error) {
+    console.error('[CHAT] Erro ao salvar conversa:', error.message);
+    return null;
+  }
+
+  const { error: messagesError } = await supabase
+    .from('messages')
+    .insert(messages.map((m) => ({ conversationId: conversation.id, ...m })));
+  if (messagesError) console.error('[CHAT] Erro ao salvar mensagens:', messagesError.message);
+  return conversation.id as string;
+}
+
+async function saveGuestStory(story: ReturnType<typeof splitRelease>, messages: ChatTurn[]) {
+  const conversationId = await saveConversation(null, story.title, messages);
+  const { error } = await supabase
+    .from('stories')
+    .insert({ userId: null, conversationId, ...story, status: 'review' });
+  if (error) console.error('[CHAT] Erro ao salvar pauta de visitante:', error.message);
+}
+
+/** Debita o crédito e cria a pauta na mesma transação do banco. */
+async function saveClientStory(
+  profileId: string,
+  story: ReturnType<typeof splitRelease>,
+  messages: ChatTurn[]
+) {
+  const conversationId = await saveConversation(profileId, story.title, messages);
+  const { data: storyId, error } = await supabase.rpc('create_story_with_credit', {
+    p_user_id: profileId,
+    p_conversation_id: conversationId,
+    p_title: story.title,
+    p_content: story.content,
+  });
+  if (error || !storyId) {
+    console.error('[CHAT] Erro ao salvar pauta:', error?.message);
+    throw new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Não consegui salvar sua pauta. Nenhum crédito foi usado; tente de novo.',
+    });
+  }
+
+  const { error: tagsError } = await supabase
+    .from('stories')
+    .update({ tags: story.tags })
+    .eq('id', storyId);
+  if (tagsError) console.error('[CHAT] Erro ao salvar editorias:', tagsError.message);
+}
+
+export const chatRouter = router({
+  sendMessage: publicProcedure.input(conversationInput).mutation(async ({ ctx, input }) => {
+    const turns = toTurns(input.messages);
+
+    await enforceLimit(
+      ctx.user ? `chat:conta:${ctx.user.id}` : `chat:visitante:${visitorKey(ctx.req)}`,
+      200,
+      HOUR,
+      'Você enviou muitas mensagens em pouco tempo. Tente de novo mais tarde.'
+    );
+
+    // Sem o nome a entrevista segue normalmente: banco fora do ar não derruba o chat.
+    const profile = ctx.user ? await findProfile(ctx.user.id).catch(() => null) : null;
+    const firstName = profile?.name.split(' ')[0];
+    const nameHint =
+      firstName && firstName !== 'Empreendedor'
+        ? `O nome do entrevistado é: ${firstName}.`
+        : 'Você ainda não sabe o nome do entrevistado: use o que ele informar na conversa.';
+
+    const { text } = await askAI({
+      system: `${SYSTEM_PROMPT}\n\n${nameHint}`,
+      messages: turns,
+      maxTokens: 2500,
+      effort: 'low',
+      timeoutMs: 25_000,
+      maxRetries: 1,
+    });
+    return { ok: true, text };
+  }),
+
+  generateRelease: publicProcedure.input(conversationInput).mutation(async ({ ctx, input }) => {
+    if (ctx.authFailed) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'Não consegui confirmar seu login. Recarregue a página ou entre de novo.',
+      });
+    }
+
+    const turns = toTurns(input.messages);
+    const profile = ctx.user ? await ensureProfile(ctx.user) : null;
+
+    // As duas travas vêm antes da IA: a chamada é paga mesmo quando a pauta é recusada.
+    if (profile) {
+      if ((await ensureCredits(profile.id)) <= 0) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'Você não tem créditos suficientes para gerar uma nova pauta.',
         });
-
-        // @ts-ignore
-        const releaseText = response.content[0].text;
-        const titleMatch = releaseText.match(/^#\s+(.+)$/m);
-        const releaseTitle = titleMatch ? titleMatch[1] : 'Nova pauta';
-
-        // Guest logic
-        if (!ctx.user) {
-          // Trava de segurança contra spam de geração gratuita
-          const clientIp = (ctx.req?.headers['x-forwarded-for'] as string) || ctx.req?.socket?.remoteAddress || 'unknown';
-          if (!(global as any).guestRateLimit) (global as any).guestRateLimit = new Map();
-          const requests = (global as any).guestRateLimit.get(clientIp) || 0;
-          if (requests >= 1) {
-            throw new Error('Limite de demonstração excedido. Crie uma conta gratuita para gerar mais pautas!');
-          }
-          (global as any).guestRateLimit.set(clientIp, requests + 1);
-
-          try {
-            const { data: conv } = await supabase.from('conversations').insert({
-              userId: null,
-              title: releaseTitle,
-              status: 'completed'
-            }).select('id').single();
-
-            if (conv) {
-              const msgsToInsert = input.messages.map(m => ({
-                conversationId: conv.id,
-                role: m.role,
-                content: m.content
-              }));
-              await supabase.from('messages').insert(msgsToInsert);
-              
-              const { data: story } = await supabase.from('stories').insert({
-                userId: null,
-                conversationId: conv.id,
-                title: releaseTitle,
-                content: releaseText,
-                status: 'review'
-              }).select('id').single();
-
-              if (story) {
-                await notifyCuradoria({
-                  clientName: 'Visitante (Demonstração)',
-                  title: releaseTitle,
-                  content: releaseText,
-                  storyId: story.id
-                });
-                
-                // Extrair tags também para visitantes
-                (async () => {
-                  try {
-                    const anthropicClient = getAnthropic();
-                    if (!anthropicClient) return;
-                    
-                    const tagsResponse = await anthropicClient.messages.create({
-                      model: 'claude-sonnet-4-5-20250929',
-                      max_tokens: 150,
-                      messages: [
-                        { role: 'user', content: `Analise este release e extraia de 3 a 5 tags/categorias que representem os temas principais. Responda APENAS um JSON array de strings em minúsculas, sem explicação. Exemplo: ["tecnologia", "startup", "fintech"]\n\nRelease:\n${releaseText}` }
-                      ]
-                    });
-                    // @ts-ignore
-                    let tagsText = tagsResponse.content[0].text.trim();
-                    tagsText = tagsText.replace(/```json/g, '').replace(/```/g, '').trim();
-                    const tags = JSON.parse(tagsText);
-                    if (Array.isArray(tags)) {
-                      await supabase
-                        .from('stories')
-                        .update({ tags })
-                        .eq('conversationId', conv.id);
-                    }
-                  } catch (tagErr) {}
-                })();
-              }
-            }
-          } catch (e) {
-            console.error('Erro ao salvar pauta de visitante:', e);
-          }
-          return { ok: true, text: releaseText, title: releaseTitle };
-        }
-
-        // DB logic for authenticated users
-        const { data: conv } = await supabase.from('conversations').insert({
-          userId: ctx.user.id,
-          title: releaseTitle,
-          status: 'completed'
-        }).select('id').single();
-
-        if (conv) {
-          const msgsToInsert = input.messages.map(m => ({
-            conversationId: conv.id,
-            role: m.role,
-            content: m.content
-          }));
-          await supabase.from('messages').insert(msgsToInsert);
-        }
-
-        let createdStoryId: string | null = null;
-        try {
-          const { data: storyId, error: rpcError } = await supabase.rpc('create_story_with_credit', {
-            p_user_id: ctx.user.id,
-            p_conversation_id: conv?.id || null,
-            p_title: releaseTitle,
-            p_content: releaseText
-          });
-
-          if (rpcError || !storyId) {
-            throw new Error(`Erro na transação de crédito/pauta: ${rpcError?.message}`);
-          }
-          createdStoryId = storyId;
-
-          const { data: userProfile } = await supabase
-            .from('users')
-            .select('name')
-            .eq('id', ctx.user.id)
-            .single();
-
-          const notifyResult = await notifyCuradoria({
-            clientName: userProfile?.name || 'Cliente',
-            title: releaseTitle,
-            content: releaseText,
-            storyId: createdStoryId || undefined
-          });
-
-          if (!notifyResult.ok) {
-            throw new Error(notifyResult.error || 'Falha ao notificar equipe de curadoria.');
-          }
-
-        } catch (txnError: any) {
-          throw new Error(txnError.message || 'Erro crítico durante a geração e processamento do release.');
-        }
-
-        (async () => {
-          try {
-            const anthropicClient = getAnthropic();
-            if (!anthropicClient) return;
-
-            const tagsResponse = await anthropicClient.messages.create({
-              model: 'claude-sonnet-4-5-20250929',
-              max_tokens: 150,
-              messages: [
-                { role: 'user', content: `Analise este release e extraia de 3 a 5 tags/categorias que representem os temas principais. Responda APENAS um JSON array de strings em minúsculas, sem explicação. Exemplo: ["tecnologia", "startup", "fintech"]\n\nRelease:\n${releaseText}` }
-              ]
-            });
-            // @ts-ignore
-            let tagsText = tagsResponse.content[0].text.trim();
-            tagsText = tagsText.replace(/```json/g, '').replace(/```/g, '').trim();
-            const tags = JSON.parse(tagsText);
-            if (Array.isArray(tags)) {
-              await supabase
-                .from('stories')
-                .update({ tags })
-                .eq('conversationId', conv?.id || '');
-            }
-          } catch (tagErr) {
-            console.error('[CHAT] Falha ao extrair tags:', tagErr);
-          }
-        })();
-
-        return { ok: true, text: releaseText, title: releaseTitle };
-      } catch (err: any) {
-        throw new Error(err.message || 'Erro ao gerar release');
       }
-    }),
+    } else {
+      await enforceLimit(
+        `release:visitante:${visitorKey(ctx.req)}`,
+        GUEST_RELEASES_PER_DAY,
+        DAY,
+        'Limite de demonstração atingido. Crie uma conta gratuita para gerar mais pautas!'
+      );
+    }
+
+    const today = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    const { text, truncated } = await askAI({
+      messages: [...turns, { role: 'user', content: releasePrompt(today) }],
+      maxTokens: 8000,
+      effort: 'medium',
+      // Sem nova tentativa automática: duas não caberiam no tempo da função (vercel.json).
+      timeoutMs: 45_000,
+      maxRetries: 0,
+    });
+    if (truncated) {
+      throw new TRPCError({
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'O release ficou incompleto. Nenhum crédito foi usado; tente gerar de novo.',
+      });
+    }
+
+    const story = splitRelease(text);
+    if (profile) await saveClientStory(profile.id, story, input.messages);
+    else await saveGuestStory(story, input.messages);
+
+    // A pauta já está pronta: se o e-mail falhar, fica no log e no painel de curadoria.
+    await notifyCuradoria({
+      clientName: profile?.name ?? 'Visitante (demonstração)',
+      title: story.title,
+      content: story.content,
+    });
+
+    return { ok: true, text: story.content, title: story.title };
+  }),
 });
