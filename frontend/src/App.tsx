@@ -40,10 +40,7 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (!session) {
-      setUserRole(undefined);
-      return;
-    }
+    if (!session) return;
     supabase
       .from('users')
       .select('role')
