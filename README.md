@@ -15,14 +15,16 @@ A MarIA usa inteligência artificial para ajudar PMEs, startups e empreendedores
 
 ## 🏗️ Arquitetura
 
-O projeto adota uma arquitetura de monorepo estruturada para rodar localmente com servidores Node dedicados e em produção via Vercel Serverless.
+O projeto adota uma arquitetura de monorepo estruturada para rodar localmente com servidores Node dedicados e em produção como função na Netlify ou na Vercel.
 
 ```text
 MarIA/
 ├── frontend/               # Site e telas (React + Vite + TypeScript)
 │   ├── api/index.ts        # Entrada da API na Vercel (usa o código de backend/)
 │   └── vercel.json         # Rotas, tempo limite e cabeçalhos de segurança
+├── netlify.toml            # O mesmo, para a Netlify
 ├── backend/                # API (Express + tRPC + TypeScript)
+│   ├── netlify/functions/  # Entrada da API na Netlify
 │   └── test/               # Testes, com banco, IA e e-mail simulados
 └── supabase/migrations/    # Estrutura do banco, em ordem de execução
 ```
@@ -32,7 +34,7 @@ MarIA/
 - **Backend:** Node.js 22.x, Express, tRPC, TypeScript
 - **IA:** Anthropic Claude (modelo definido em `backend/src/ai.ts`; troque pela variável `ANTHROPIC_MODEL`)
 - **Banco de Dados:** Supabase (PostgreSQL)
-- **Deploy:** Vercel
+- **Deploy:** Netlify ou Vercel
 
 ## 🚀 Setup Local
 
@@ -88,9 +90,14 @@ cd frontend && npm run lint
 
 ## 📦 Deploy
 
-O site é o projeto `mar-ia-mhjz` na Vercel (pasta raiz: `frontend`). Cada mudança que entra na branch `main` é publicada automaticamente. Depois de criar ou alterar uma variável de ambiente, faça um novo deploy: ela só vale a partir dele.
+O projeto roda na Netlify e na Vercel. Cada mudança que entra na branch `main` é publicada automaticamente. Depois de criar ou alterar uma variável de ambiente, faça um novo deploy: ela só vale a partir dele.
 
-Para conferir se está tudo configurado, abra `https://mar-ia-mhjz.vercel.app/trpc/healthcheck`. A resposta diz o que falta, sem mostrar nenhuma chave.
+- **Netlify:** passo a passo em [docs/NETLIFY.md](docs/NETLIFY.md).
+- **Vercel:** projeto `mar-ia-mhjz`, com `frontend` como pasta raiz.
+
+Ao mudar rotas ou cabeçalhos de segurança, altere `netlify.toml` e `frontend/vercel.json` juntos.
+
+Para conferir se está tudo configurado, abra `/trpc/healthcheck` no endereço do site. A resposta diz o que falta, sem mostrar nenhuma chave.
 
 ## 🔐 Variáveis de Ambiente
 
@@ -104,7 +111,7 @@ Para conferir se está tudo configurado, abra `https://mar-ia-mhjz.vercel.app/tr
 | `RESEND_API_KEY` | Chave do Resend; sem ela nenhum e-mail sai (**secreta**) | ✅ em produção |
 | `RESEND_FROM` | Remetente dos e-mails, em domínio verificado no Resend | ✅ em produção |
 | `MARIA_PRESS_EMAIL` | E-mail da curadoria, que recebe as pautas novas | recomendada |
-| `FRONTEND_URL` | Endereço do site usado nos links dos e-mails | se o domínio mudar |
+| `FRONTEND_URL` | Endereço do site usado nos links dos e-mails | na Vercel, se o domínio mudar; a Netlify informa sozinha |
 | `ALLOWED_ORIGIN` | Outro endereço autorizado a usar a API | ❌ |
 | `ANTHROPIC_MODEL` | Troca o modelo de IA sem mexer no código | ❌ |
 | `GUEST_RELEASES_PER_DAY` | Releases grátis por dia, por conexão, sem login (padrão: 5) | ❌ |
@@ -118,7 +125,7 @@ A estrutura está em `supabase/migrations/`: `users`, `stories`, `credits`, `mat
 
 O banco de produção (`maria-production`) foi criado à parte, com outra estrutura. Nele, execute **somente** `20261226000000_protege_banco.sql`.
 
-> ⚠️ Configure `SUPABASE_SERVICE_KEY` na Vercel **antes** de executar essa migração. Sem ela, a API também perde o acesso.
+> ⚠️ Configure `SUPABASE_SERVICE_KEY` na hospedagem **antes** de executar essa migração. Sem ela, a API também perde o acesso.
 
 ### Ligar o administrador
 

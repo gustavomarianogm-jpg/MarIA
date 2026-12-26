@@ -25,11 +25,7 @@ function consumeInMemory(key, max, windowSeconds) {
     return current.hits <= max;
 }
 /** Identifica o visitante sem guardar o IP dele em texto aberto. */
-function visitorKey(req) {
-    const forwarded = req.headers['x-forwarded-for'];
-    const ip = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0].trim() ||
-        req.socket?.remoteAddress ||
-        'desconhecido';
+function visitorKey(ip) {
     return (0, crypto_1.createHash)('sha256')
         .update(`${process.env.SUPABASE_SERVICE_KEY || 'maria'}:${ip}`)
         .digest('hex')

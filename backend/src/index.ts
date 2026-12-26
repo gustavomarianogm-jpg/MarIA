@@ -1,46 +1,10 @@
 import express from 'express';
 import cors from 'cors';
 import * as trpcExpress from '@trpc/server/adapters/express';
-import { router, publicProcedure, createContext } from './trpc';
-import { waitlistRouter } from './routers/waitlist';
-import { userRouter } from './routers/user';
-import { storiesRouter } from './routers/stories';
-import { chatRouter } from './routers/chat';
-import { adminRouter } from './routers/admin';
-import { matchmakingRouter } from './routers/matchmaking';
-import { journalistRouter } from './routers/journalist';
-import { serviceKeyStatus, supabase } from './supabase';
+import { createContext } from './trpc';
+import { appRouter } from './router';
 
-// Monta o appRouter AQUI, depois que todos os módulos já foram carregados
-// Isso evita dependência circular (trpc.ts importava os routers que importavam trpc.ts)
-export const appRouter = router({
-  // Abra /trpc/healthcheck no navegador para ver o que falta configurar.
-  // Informa só se cada item existe, nunca o valor.
-  healthcheck: publicProcedure.query(async () => {
-    const { error } = await supabase.from('users').select('id').limit(1);
-    if (error) console.error('[HEALTHCHECK] Banco indisponível:', error.message);
-    const configured = (name: string) => (process.env[name] ? 'configurado' : 'ausente');
-    return {
-      status: 'ok',
-      timestamp: new Date(),
-      banco: error ? 'indisponível' : 'ok',
-      chaveDoBanco: serviceKeyStatus(),
-      chaveDaIA: configured('ANTHROPIC_API_KEY'),
-      chaveDeEmail: configured('RESEND_API_KEY'),
-      remetenteDeEmail: configured('RESEND_FROM'),
-      enderecoDoSite: configured('FRONTEND_URL'),
-    };
-  }),
-  waitlist: waitlistRouter,
-  user: userRouter,
-  stories: storiesRouter,
-  chat: chatRouter,
-  admin: adminRouter,
-  matchmaking: matchmakingRouter,
-  journalist: journalistRouter,
-});
-
-export type AppRouter = typeof appRouter;
+export type { AppRouter } from './router';
 
 const app = express();
 

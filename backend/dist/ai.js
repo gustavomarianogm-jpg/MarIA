@@ -9,7 +9,7 @@ const server_1 = require("@trpc/server");
 /**
  * Único lugar que define o modelo de IA. Modelos são aposentados pela Anthropic
  * e passam a responder 404: quando isso acontecer, troque aqui ou defina a
- * variável ANTHROPIC_MODEL na Vercel.
+ * variável ANTHROPIC_MODEL na hospedagem.
  */
 const DEFAULT_MODEL = 'claude-sonnet-5-6';
 const MODEL = process.env.ANTHROPIC_MODEL || DEFAULT_MODEL;

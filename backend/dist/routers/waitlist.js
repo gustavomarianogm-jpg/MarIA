@@ -19,7 +19,7 @@ exports.waitlistRouter = (0, trpc_1.router)({
     add: trpc_1.publicProcedure
         .input(zod_1.z.object({ name, email, segment: optionalText }))
         .mutation(async ({ ctx, input }) => {
-        await (0, rateLimit_1.enforceLimit)(`cadastro:${(0, rateLimit_1.visitorKey)(ctx.req)}`, 20, rateLimit_1.HOUR, TOO_MANY);
+        await (0, rateLimit_1.enforceLimit)(`cadastro:${(0, rateLimit_1.visitorKey)(ctx.ip)}`, 20, rateLimit_1.HOUR, TOO_MANY);
         const { error } = await supabase_1.supabase.from('waitlist').insert({
             name: input.name,
             email: input.email,
@@ -46,7 +46,7 @@ exports.waitlistRouter = (0, trpc_1.router)({
         state: optionalText,
     }))
         .mutation(async ({ ctx, input }) => {
-        await (0, rateLimit_1.enforceLimit)(`cadastro:${(0, rateLimit_1.visitorKey)(ctx.req)}`, 20, rateLimit_1.HOUR, TOO_MANY);
+        await (0, rateLimit_1.enforceLimit)(`cadastro:${(0, rateLimit_1.visitorKey)(ctx.ip)}`, 20, rateLimit_1.HOUR, TOO_MANY);
         const { error } = await supabase_1.supabase.from('users').insert({
             name: input.name,
             email: input.email,

@@ -1,0 +1,29 @@
+# Configuração da Netlify. Passo a passo para publicar: docs/NETLIFY.md
+
+[build]
+  command = "npm --prefix backend ci && npm --prefix frontend ci --include=dev && npm --prefix frontend run build"
+  publish = "frontend/dist"
+  functions = "backend/netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # A Netlify interrompe a publicação se achar o valor de uma variável secreta no site.
+  # Estas são públicas e precisam estar lá. NUNCA acrescente uma chave secreta aqui.
+  SECRETS_SCAN_OMIT_KEYS = "SUPABASE_URL,VITE_SUPABASE_URL,VITE_SUPABASE_ANON_KEY,MARIA_PRESS_EMAIL"
+
+# /trpc/* é atendido por backend/netlify/functions/api.mts. O resto é o aplicativo React.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Os mesmos cabeçalhos de segurança do frontend/vercel.json.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains; preload"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), browsing-topics=()"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"

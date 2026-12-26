@@ -232,3 +232,45 @@ test('healthcheck mostra o que falta sem revelar valores', async () => {
   assert.equal(data.remetenteDeEmail, 'ausente');
   assert.ok(!JSON.stringify(data).includes('sb_secret_teste'));
 });
+
+test('netlify: a mesma API responde pela função, com login e limite por IP real', async () => {
+  const { default: handler } = require('../dist/netlify.js');
+
+  const run = async (path, input, { ip: visitor = `172.16.0.${ip}`, headers = {} } = {}) => {
+    const res = await handler(
+      new Request(`https://site.teste/trpc/${path}`, {
+        method: input ? 'POST' : 'GET',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: input ? JSON.stringify(input) : undefined,
+      }),
+      { ip: visitor, site: { url: 'https://maria.netlify.app' } }
+    );
+    const json = await res.json();
+    return { status: res.status, headers: res.headers, data: json.result?.data, error: json.error };
+  };
+
+  const health = await run('healthcheck');
+  assert.equal(health.data.banco, 'ok');
+  assert.equal(health.data.chaveDoBanco, 'ok');
+
+  const user = login('netlify@cliente.com');
+  const me = await run('user.me', null, { headers: { authorization: `Bearer ${user.email}` } });
+  assert.equal(me.status, 200);
+  assert.equal((await run('user.me')).status, 401);
+
+  // Trocar o x-forwarded-for não pode dar releases grátis sem fim (limite do teste: 2).
+  state.ai = releaseReply();
+  const statuses = [];
+  for (let i = 0; i < 3; i += 1) {
+    const r = await run('chat.generateRelease', { messages: interview }, {
+      headers: { 'x-forwarded-for': `9.9.9.${i}` },
+    });
+    statuses.push(r.status);
+  }
+  assert.deepEqual(statuses, [200, 200, 429]);
+
+  const big = await run('chat.generateRelease', { messages: interview }, {
+    headers: { 'content-length': String(600 * 1024) },
+  });
+  assert.equal(big.status, 413);
+});

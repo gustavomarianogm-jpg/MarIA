@@ -20,7 +20,7 @@ export const waitlistRouter = router({
   add: publicProcedure
     .input(z.object({ name, email, segment: optionalText }))
     .mutation(async ({ ctx, input }) => {
-      await enforceLimit(`cadastro:${visitorKey(ctx.req)}`, 20, HOUR, TOO_MANY);
+      await enforceLimit(`cadastro:${visitorKey(ctx.ip)}`, 20, HOUR, TOO_MANY);
 
       const { error } = await supabase.from('waitlist').insert({
         name: input.name,
@@ -50,7 +50,7 @@ export const waitlistRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      await enforceLimit(`cadastro:${visitorKey(ctx.req)}`, 20, HOUR, TOO_MANY);
+      await enforceLimit(`cadastro:${visitorKey(ctx.ip)}`, 20, HOUR, TOO_MANY);
 
       const { error } = await supabase.from('users').insert({
         name: input.name,

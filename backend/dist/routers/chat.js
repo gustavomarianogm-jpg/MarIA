@@ -81,7 +81,7 @@ Release gerado pela MarIA — A 1ª Assessora de Imprensa Virtual do Brasil
 Depois do release, em uma última linha separada, escreva EDITORIAS: seguido de 1 a 3 editorias que combinem com o tema, separadas por vírgula e escolhidas SOMENTE desta lista: ${editorias_1.EDITORIAS.join(', ')}.`;
 // O navegador já deixa o visitante gerar uma pauta só. Este limite, por conexão,
 // é a trava contra abuso; é maior que 1 porque várias pessoas dividem o mesmo IP
-// (celular, escritório, evento). Em um congresso, aumente na Vercel.
+// (celular, escritório, evento). Em um congresso, aumente na hospedagem.
 const GUEST_RELEASES_PER_DAY = Number(process.env.GUEST_RELEASES_PER_DAY) || 5;
 const MAX_CONVERSATION_CHARS = 60_000;
 const conversationInput = zod_1.z.object({
@@ -168,7 +168,7 @@ async function saveClientStory(profileId, story, messages) {
 exports.chatRouter = (0, trpc_1.router)({
     sendMessage: trpc_1.publicProcedure.input(conversationInput).mutation(async ({ ctx, input }) => {
         const turns = toTurns(input.messages);
-        await (0, rateLimit_1.enforceLimit)(ctx.user ? `chat:conta:${ctx.user.id}` : `chat:visitante:${(0, rateLimit_1.visitorKey)(ctx.req)}`, 200, rateLimit_1.HOUR, 'Você enviou muitas mensagens em pouco tempo. Tente de novo mais tarde.');
+        await (0, rateLimit_1.enforceLimit)(ctx.user ? `chat:conta:${ctx.user.id}` : `chat:visitante:${(0, rateLimit_1.visitorKey)(ctx.ip)}`, 200, rateLimit_1.HOUR, 'Você enviou muitas mensagens em pouco tempo. Tente de novo mais tarde.');
         // Sem o nome a entrevista segue normalmente: banco fora do ar não derruba o chat.
         const profile = ctx.user ? await (0, profile_1.findProfile)(ctx.user.id).catch(() => null) : null;
         const firstName = profile?.name.split(' ')[0];
@@ -204,14 +204,14 @@ exports.chatRouter = (0, trpc_1.router)({
             }
         }
         else {
-            await (0, rateLimit_1.enforceLimit)(`release:visitante:${(0, rateLimit_1.visitorKey)(ctx.req)}`, GUEST_RELEASES_PER_DAY, rateLimit_1.DAY, 'Limite de demonstração atingido. Crie uma conta gratuita para gerar mais pautas!');
+            await (0, rateLimit_1.enforceLimit)(`release:visitante:${(0, rateLimit_1.visitorKey)(ctx.ip)}`, GUEST_RELEASES_PER_DAY, rateLimit_1.DAY, 'Limite de demonstração atingido. Crie uma conta gratuita para gerar mais pautas!');
         }
         const today = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
         const { text, truncated } = await (0, ai_1.askAI)({
             messages: [...turns, { role: 'user', content: releasePrompt(today) }],
             maxTokens: 8000,
             effort: 'medium',
-            // Sem nova tentativa automática: duas não caberiam no tempo da função (vercel.json).
+            // Sem nova tentativa automática: duas não caberiam no tempo da função (60 s na Vercel e na Netlify).
             timeoutMs: 45_000,
             maxRetries: 0,
         });

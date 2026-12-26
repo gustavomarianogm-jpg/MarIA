@@ -34,7 +34,7 @@ if (serviceKeyStatus() !== 'ok') {
 exports.supabase = (0, supabase_js_1.createClient)(supabaseUrl, supabaseKey, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
-        // Com o banco pausado, sem isto a requisição ficaria presa até a Vercel derrubar a função.
+        // Com o banco pausado, sem isto a requisição ficaria presa até a hospedagem derrubar a função.
         fetch: (input, init) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(8000) }),
     },
 });

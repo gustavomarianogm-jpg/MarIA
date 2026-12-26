@@ -93,7 +93,7 @@ function AppContent() {
   const [queryClient] = useState(() => new QueryClient());
   
   const trpcClient = useMemo(() => {
-    // Em produção a API responde no mesmo endereço do site (rewrite no vercel.json).
+    // Em produção a API responde no mesmo endereço do site (vercel.json ou netlify.toml).
     let trpcUrl =
       import.meta.env.VITE_API_URL ||
       (import.meta.env.PROD ? '/trpc' : 'http://localhost:4000/trpc');

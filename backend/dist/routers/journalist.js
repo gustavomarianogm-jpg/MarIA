@@ -19,7 +19,7 @@ exports.journalistRouter = (0, trpc_1.router)({
         email: zod_1.z.string().trim().toLowerCase().email('E-mail inválido.').max(200),
     }))
         .mutation(async ({ ctx, input }) => {
-        await (0, rateLimit_1.enforceLimit)(`interesse:${(0, rateLimit_1.visitorKey)(ctx.req)}`, 20, rateLimit_1.HOUR, 'Muitos pedidos seguidos. Tente de novo mais tarde.');
+        await (0, rateLimit_1.enforceLimit)(`interesse:${(0, rateLimit_1.visitorKey)(ctx.ip)}`, 20, rateLimit_1.HOUR, 'Muitos pedidos seguidos. Tente de novo mais tarde.');
         const { data: story } = await supabase_1.supabase
             .from('stories')
             .select('id, title, users(name, email)')

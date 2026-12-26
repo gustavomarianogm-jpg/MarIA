@@ -83,9 +83,9 @@ O Resend vai gerar um CNAME específico. Os valores serão semelhantes a:
 
 ---
 
-## Passo 4: Configurar o Remetente na Vercel
+## Passo 4: Configurar o Remetente na Hospedagem
 
-Não é preciso mexer no código. No projeto `mar-ia-mhjz`, em **Settings → Environment Variables**, cadastre:
+Não é preciso mexer no código. Cadastre nas variáveis de ambiente (Netlify: **Project configuration → Environment variables**; Vercel: **Settings → Environment Variables**):
 
 | Nome | Valor |
 | :--- | :--- |
@@ -93,10 +93,29 @@ Não é preciso mexer no código. No projeto `mar-ia-mhjz`, em **Settings → En
 | `RESEND_FROM` | `MarIA <curadoria@mariapress.com.br>` |
 | `MARIA_PRESS_EMAIL` | o e-mail que recebe as pautas novas |
 
-Depois faça um novo deploy (**Deployments → ⋯ → Redeploy**).
+Depois faça um novo deploy (Netlify: **Deploys → Trigger deploy**; Vercel: **Deployments → ⋯ → Redeploy**).
 
 > [!IMPORTANT]
 > Sem `RESEND_FROM`, o sistema usa o remetente de teste do Resend, que só entrega para o dono da conta: clientes e jornalistas não recebem nada.
+
+---
+
+## Passo 5: Enviar o Link de Login pelo Resend
+
+O serviço de e-mail que vem com o Supabase só envia para membros da equipe do projeto. Sem este passo, **clientes não conseguem entrar na conta**.
+
+No Supabase, abra **Authentication → Emails → SMTP Settings**, ligue **Enable custom SMTP** e preencha:
+
+| Campo | Valor |
+| :--- | :--- |
+| **Sender email** | `curadoria@mariapress.com.br` |
+| **Sender name** | `MarIA` |
+| **Host** | `smtp.resend.com` |
+| **Port** | `465` |
+| **Username** | `resend` |
+| **Password** | uma chave criada em [resend.com/api-keys](https://resend.com/api-keys) |
+
+Para testar, peça um link de login no site com um e-mail que não seja da equipe.
 
 ---
 

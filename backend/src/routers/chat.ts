@@ -80,7 +80,7 @@ Depois do release, em uma última linha separada, escreva EDITORIAS: seguido de 
 
 // O navegador já deixa o visitante gerar uma pauta só. Este limite, por conexão,
 // é a trava contra abuso; é maior que 1 porque várias pessoas dividem o mesmo IP
-// (celular, escritório, evento). Em um congresso, aumente na Vercel.
+// (celular, escritório, evento). Em um congresso, aumente na hospedagem.
 const GUEST_RELEASES_PER_DAY = Number(process.env.GUEST_RELEASES_PER_DAY) || 5;
 
 const MAX_CONVERSATION_CHARS = 60_000;
@@ -188,7 +188,7 @@ export const chatRouter = router({
     const turns = toTurns(input.messages);
 
     await enforceLimit(
-      ctx.user ? `chat:conta:${ctx.user.id}` : `chat:visitante:${visitorKey(ctx.req)}`,
+      ctx.user ? `chat:conta:${ctx.user.id}` : `chat:visitante:${visitorKey(ctx.ip)}`,
       200,
       HOUR,
       'Você enviou muitas mensagens em pouco tempo. Tente de novo mais tarde.'
@@ -234,7 +234,7 @@ export const chatRouter = router({
       }
     } else {
       await enforceLimit(
-        `release:visitante:${visitorKey(ctx.req)}`,
+        `release:visitante:${visitorKey(ctx.ip)}`,
         GUEST_RELEASES_PER_DAY,
         DAY,
         'Limite de demonstração atingido. Crie uma conta gratuita para gerar mais pautas!'
@@ -246,7 +246,7 @@ export const chatRouter = router({
       messages: [...turns, { role: 'user', content: releasePrompt(today) }],
       maxTokens: 8000,
       effort: 'medium',
-      // Sem nova tentativa automática: duas não caberiam no tempo da função (vercel.json).
+      // Sem nova tentativa automática: duas não caberiam no tempo da função (60 s na Vercel e na Netlify).
       timeoutMs: 45_000,
       maxRetries: 0,
     });

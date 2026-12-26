@@ -22,7 +22,7 @@ export const journalistRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       await enforceLimit(
-        `interesse:${visitorKey(ctx.req)}`,
+        `interesse:${visitorKey(ctx.ip)}`,
         20,
         HOUR,
         'Muitos pedidos seguidos. Tente de novo mais tarde.'

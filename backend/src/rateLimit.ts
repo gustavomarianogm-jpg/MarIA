@@ -1,5 +1,4 @@
 import { createHash } from 'crypto';
-import type { Request } from 'express';
 import { TRPCError } from '@trpc/server';
 import { supabase } from './supabase';
 
@@ -22,12 +21,7 @@ function consumeInMemory(key: string, max: number, windowSeconds: number) {
 }
 
 /** Identifica o visitante sem guardar o IP dele em texto aberto. */
-export function visitorKey(req: Request) {
-  const forwarded = req.headers['x-forwarded-for'];
-  const ip =
-    (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0].trim() ||
-    req.socket?.remoteAddress ||
-    'desconhecido';
+export function visitorKey(ip: string) {
   return createHash('sha256')
     .update(`${process.env.SUPABASE_SERVICE_KEY || 'maria'}:${ip}`)
     .digest('hex')

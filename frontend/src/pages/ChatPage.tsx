@@ -12,7 +12,7 @@ const INTERVIEW_STEPS = 7;
 
 /**
  * O áudio gravado ainda não é transcrito, então a história falada se perderia.
- * Ao criar a transcrição, mude para true e libere microphone=(self) no vercel.json.
+ * Ao criar a transcrição, mude para true e libere microphone=(self) no vercel.json e no netlify.toml.
  */
 const VOICE_ENABLED = false;
 

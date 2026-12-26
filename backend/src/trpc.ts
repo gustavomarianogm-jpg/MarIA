@@ -5,22 +5,36 @@ import { ZodError } from 'zod';
 import { supabase } from './supabase';
 import { ensureProfile, findProfile } from './profile';
 
-export const createContext = async ({ req, res }: trpcExpress.CreateExpressContextOptions) => {
-  const authHeader = req.headers.authorization;
+interface Visitor {
+  authorization?: string | null;
+  ip: string;
+}
+
+/** Quem está chamando. Não depende da hospedagem: serve à Vercel e à Netlify. */
+export async function buildContext({ authorization, ip }: Visitor) {
   let user: User | null = null;
   // Enviou credencial, mas não deu para confirmar (vencida ou banco fora do ar).
   let authFailed = false;
 
-  if (authHeader?.startsWith('Bearer ')) {
-    const { data, error } = await supabase.auth.getUser(authHeader.substring(7));
+  if (authorization?.startsWith('Bearer ')) {
+    const { data, error } = await supabase.auth.getUser(authorization.substring(7));
     if (data.user && !error) user = data.user;
     else authFailed = true;
   }
 
-  return { req, res, user, authFailed };
+  return { ip, user, authFailed };
+}
+
+export const createContext = ({ req }: trpcExpress.CreateExpressContextOptions) => {
+  const forwarded = req.headers['x-forwarded-for'];
+  const ip =
+    (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0].trim() ||
+    req.socket?.remoteAddress ||
+    'desconhecido';
+  return buildContext({ authorization: req.headers.authorization, ip });
 };
 
-type Context = Awaited<ReturnType<typeof createContext>>;
+type Context = Awaited<ReturnType<typeof buildContext>>;
 
 const t = initTRPC.context<Context>().create({
   errorFormatter({ shape, error }) {

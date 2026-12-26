@@ -1,23 +1,31 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.adminProcedure = exports.profileProcedure = exports.protectedProcedure = exports.publicProcedure = exports.router = exports.createContext = void 0;
+exports.buildContext = buildContext;
 const server_1 = require("@trpc/server");
 const zod_1 = require("zod");
 const supabase_1 = require("./supabase");
 const profile_1 = require("./profile");
-const createContext = async ({ req, res }) => {
-    const authHeader = req.headers.authorization;
+/** Quem está chamando. Não depende da hospedagem: serve à Vercel e à Netlify. */
+async function buildContext({ authorization, ip }) {
     let user = null;
     // Enviou credencial, mas não deu para confirmar (vencida ou banco fora do ar).
     let authFailed = false;
-    if (authHeader?.startsWith('Bearer ')) {
-        const { data, error } = await supabase_1.supabase.auth.getUser(authHeader.substring(7));
+    if (authorization?.startsWith('Bearer ')) {
+        const { data, error } = await supabase_1.supabase.auth.getUser(authorization.substring(7));
         if (data.user && !error)
             user = data.user;
         else
             authFailed = true;
     }
-    return { req, res, user, authFailed };
+    return { ip, user, authFailed };
+}
+const createContext = ({ req }) => {
+    const forwarded = req.headers['x-forwarded-for'];
+    const ip = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0].trim() ||
+        req.socket?.remoteAddress ||
+        'desconhecido';
+    return buildContext({ authorization: req.headers.authorization, ip });
 };
 exports.createContext = createContext;
 const t = server_1.initTRPC.context().create({
