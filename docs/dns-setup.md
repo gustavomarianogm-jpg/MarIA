@@ -8,7 +8,7 @@ Garantir que os e-mails enviados pela MarIA (via Resend) não caiam em spam e te
 ## Pré-requisitos
 - Acesso ao painel do [Registro.br](https://registro.br) com permissão para editar DNS
 - Conta no [Resend](https://resend.com) (free tier permite 100 e-mails/dia)
-- Domínio: `mariapress.com.br`
+- Domínio `mariapress.com.br` já registrado. Ainda não tem? Registre em [registro.br](https://registro.br) e, enquanto isso, use o [login pelo Gmail](NETLIFY.md#enquanto-não-houver-domínio-login-pelo-gmail)
 
 ---
 

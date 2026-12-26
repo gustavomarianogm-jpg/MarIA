@@ -53,9 +53,33 @@ Abra `https://NOME.netlify.app/trpc/healthcheck`. O esperado:
 
 Sem esta parte, **clientes não conseguem entrar na conta**: o serviço de e-mail que vem com o Supabase só envia o link de login para membros da equipe do projeto. Visitantes continuam usando o chat sem login.
 
-1. Verifique o domínio no Resend: siga [dns-setup.md](dns-setup.md), partes 1 a 3.
-2. Na Netlify, crie `RESEND_FROM` com `MarIA <curadoria@mariapress.com.br>` e publique de novo. **Não crie antes de o domínio estar verificado:** o Resend recusaria todos os e-mails.
-3. No Supabase, siga a parte 5 do mesmo guia, para o link de login também sair pelo Resend.
+### Enquanto não houver domínio: login pelo Gmail
+
+Resolve só o link de login. Os avisos de pauta aprovada e os e-mails para jornalistas dependem do domínio.
+
+1. Entre na conta do Gmail da MarIA Press e ligue a **verificação em duas etapas**, em [myaccount.google.com/security](https://myaccount.google.com/security).
+2. Crie uma **senha de app** em [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords). Ela é diferente da senha normal da conta e deve ser digitada sem espaços.
+3. No Supabase, abra **Authentication → Emails → SMTP Settings**, ligue **Enable custom SMTP** e preencha:
+
+| Campo | Valor |
+|---|---|
+| **Sender email** | o endereço do Gmail da MarIA Press |
+| **Sender name** | `MarIA` |
+| **Host** | `smtp.gmail.com` |
+| **Port** | `465` |
+| **Username** | o mesmo endereço do Gmail |
+| **Password** | a senha de app |
+
+4. Para conferir, peça um link de login no site com um e-mail que não seja da equipe do projeto.
+
+O Gmail limita os envios por dia, então isto serve para começar, não para muitos clientes.
+
+### Com domínio: solução definitiva
+
+1. Registre o domínio em [registro.br](https://registro.br), com CPF ou CNPJ.
+2. Verifique o domínio no Resend: siga [dns-setup.md](dns-setup.md), passos 1 a 3.
+3. Na Netlify, crie `RESEND_FROM` com `MarIA <curadoria@mariapress.com.br>` e publique de novo. **Não crie antes de o domínio estar verificado:** o Resend recusaria todos os e-mails.
+4. No Supabase, siga o passo 5 do mesmo guia. Ele substitui a configuração do Gmail.
 
 ## Se algo der errado
 
